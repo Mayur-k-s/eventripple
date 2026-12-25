@@ -1,0 +1,416 @@
+# Activity Feed Aggregator: design doc
+
+Mayur K S · Project 15 · Draft of 25 Dec 2026 · Project review Mon 4 Jan
+
+## 1. Summary and key decisions
+
+Services send events to one API. A worker turns each event into a readable line, people browse and filter the feed, and notable events go to Slack. The design is a **modular Spring Boot monolith** with MySQL, RabbitMQ and React behind Nginx. It runs as two or more identical instances.
+
+The hard parts are resent events, a feed that moves while people scroll, and speed at 10 lakh rows.
+
+| Problem | Decision |
+| --- | --- |
+| A sender resends an event | Unique key on (source, external\_id); a resend gets 202 again and creates nothing |
+| Saving and queueing can half-fail | Transactional outbox: event and outbox row commit together |
+| Queue delivers twice | Idempotent consumer, unique key on the feed row |
+| Scrolling while events arrive | Keyset cursor, never page numbers |
+| Events arrive late or out of order | Feed ordered by occurred\_at; live updates tracked by arrival id |
+| Slack is down or slow | Separate delivery table with retries; the feed never waits for Slack |
+| 10 lakh rows | Composite indexes, monthly partitions, no COUNT(\*), no OFFSET |
+
+## 2. Requirements and scope
+
+### Required (build first)
+
+- Receive events (202, processed in the background), with validation: source, type, occurredAt required; type is noun.verb.
+- Templates: create, read, update, delete, preview, icon, notable switch. Missing placeholder shows “—”; unknown type shows a generic line.
+- Feed: newest first, filters for type, source, actor and date range, endless history.
+- Slack for notable events, behind a FeedNotifier interface, retried up to a limit, then FAILED with the reason.
+- Four screens: live dashboard, template editor, emit test event, history. Each has loading, error and empty states, on phone and desktop.
+- JWT on everything except /actuator/health; one global JSON error handler; DTOs in and out.
+- Seed script, sample-event emitter for three services, 80% line coverage, 60% PIT on services, E2E tests, Jenkinsfile, docker-compose, deployment plan, README, AI\_LOG.md.
+- One stretch item: **k6 load test with p95**, because performance is your main concern.
+
+### Useful extras (only after every item above works)
+
+In this order; stop when time runs out.
+
+1. Event detail drawer: raw JSON, processing status, Slack status.
+2. Failed events screen with a retry button.
+3. Shareable filter links (filters kept in the URL).
+4. Slack delivery log.
+5. Keyboard shortcuts for the feed.
+6. Small analytics strip: events per hour by source, read from a rollup table.
+
+### Volume and targets
+
+10 lakh events over 90 days is about 11,000 a day, or 0.13 per second on average. Design for bursts of 100 per second. These are targets to verify with k6, not measured results:
+
+| Measure | Target at 10 lakh rows |
+| --- | --- |
+| GET /api/feed, p95 | under 200 ms |
+| POST /api/events, p95 | under 150 ms |
+| Event accepted to visible on screen, p95 | under 5 s |
+
+## 3. Architecture
+
+```mermaid
+flowchart LR
+  S[Source services] --> N[Nginx]
+  U[React UI] --> N
+  N --> A[Spring Boot API x2]
+  A -->|event + outbox, one transaction| DB[(MySQL)]
+  R[Outbox relay] -->|reads| DB
+  R --> Q[[RabbitMQ]]
+  Q --> W[Render worker]
+  Q -.after retries.-> D[[Dead-letter queue]]
+  W -->|feed item + delivery row| DB
+  L[Slack sender] -->|claims pending rows| DB
+  L --> K[Slack webhook]
+```
+
+The relay, worker and Slack sender run inside the same application as the API. A config flag can split them into separate worker containers later without code changes. Nginx serves the React build, load balances the API, limits request rate and body size, and ends TLS.
+
+### One request, traced
+
+```mermaid
+sequenceDiagram
+  participant S as Billing service
+  participant A as API
+  participant DB as MySQL
+  participant Q as RabbitMQ
+  participant W as Worker
+  participant K as Slack
+  S->>A: POST /api/events
+  A->>DB: insert activity_event (RECEIVED) + outbox
+  A-->>S: 202 Accepted
+  DB-->>Q: relay publishes, waits for confirm
+  Q->>W: event id
+  W->>DB: render, insert feed_item, delivery (PENDING), mark PROCESSED
+  W-->>Q: ack after commit
+  W->>K: Slack sender posts (separate loop)
+  W->>DB: delivery SENT, or retry later, or FAILED
+```
+
+### Technology choices
+
+| Choice | Why | What it costs |
+| --- | --- | --- |
+| Java 25, Spring Boot 4.2 (use your team’s 3.x if that is the standard) | Current line, supported by springdoc 3.3 | Newer APIs than most tutorials and AI answers |
+| MySQL 8.4 LTS, Flyway | Required by you; versioned schema | Partitioning limits keys and foreign keys |
+| RabbitMQ + outbox | Per-message retry and dead-lettering; publisher-subscriber | An extra container and a relay to write |
+| React, TypeScript, Vite, TanStack Query and Virtual | Caching, cursor paging, smooth long lists | Learning curve |
+| Polling every 3 s | Works with any number of instances, easy to test | Some empty requests |
+
+**Not used, and why.** *Kafka*: its strengths are very high throughput and replaying a log for many consumer groups, neither needed at 100 per second; per-message retry and dead-lettering take more work. *Job table instead of RabbitMQ*: the closest alternative and simpler; a good trade-off to discuss at the review. *Redis*: the feed query is indexed and templates are a single-key lookup. *Microservices, sharding, Elasticsearch*: no load or feature that needs them. *SSE or WebSockets*: with several instances every one must hear every new item; polling avoids that.
+
+## 4. Data model
+
+```mermaid
+erDiagram
+  activity_event ||--o{ outbox : queued_by
+  activity_event ||--o| feed_item : renders_to
+  activity_event ||--o| notification_delivery : announced_by
+  feed_template ||..o{ feed_item : formats
+  activity_event {
+    bigint id PK
+    string source
+    string external_id
+    string type
+    datetime occurred_at
+    json data
+    string status
+  }
+  feed_item {
+    bigint id
+    datetime occurred_at
+    bigint event_id
+    string rendered_text
+    boolean notable
+  }
+  feed_template {
+    bigint id PK
+    string event_type UK
+    string template
+  }
+  notification_delivery {
+    bigint id PK
+    bigint event_id UK
+    string status
+    int attempts
+  }
+```
+
+| Table | Columns | Keys and indexes, with reason |
+| --- | --- | --- |
+| activity\_event | id, source, external\_id, type, actor, subject, occurred\_at, data JSON, received\_at, status (RECEIVED, PROCESSED, FAILED), attempts, failure\_reason | PK id; UNIQUE (source, external\_id) for dedup; (status, received\_at) to find stuck or failed |
+| outbox | id, event\_id, created\_at, published\_at | (published\_at, id) to find unpublished |
+| feed\_item | id, occurred\_at, event\_id, source, type, actor, subject, rendered\_text, icon, notable, created\_at | PK (occurred\_at, id); KEY (id) for live updates; UNIQUE (event\_id, occurred\_at); (type, occurred\_at, id), (source, occurred\_at, id), (actor, occurred\_at, id) for filters |
+| feed\_template | id, event\_type, template, icon, notable, version, updated\_at | UNIQUE event\_type; version for optimistic locking |
+| notification\_delivery | id, event\_id, message, status (PENDING, SENT, FAILED), attempts, next\_attempt\_at, last\_error, sent\_at | UNIQUE event\_id, one post per event; (status, next\_attempt\_at) to claim due rows |
+| feed\_facet | kind, value | PK (kind, value); fills filter dropdowns without SELECT DISTINCT over 10 lakh rows |
+
+**Changes to the spec’s starting model, and why:** the sender’s id becomes external\_id beside our own numeric key; status columns support retries; icon and subject are copied to feed\_item so a page needs one table; outbox, delivery and facet tables are new.
+
+**Time.** Store UTC in DATETIME(3); convert +05:30 and other offsets on input; the UI shows local time.
+
+### Partitioning
+
+feed\_item is partitioned by month with RANGE COLUMNS(occurred\_at), plus a catch-all for the future. A monthly job splits the next month out of the catch-all. MySQL imposes two limits, and both shape this design:
+
+- Every unique key must include the partition column. So deduplication lives in activity\_event, which is **not** partitioned.
+- Partitioned InnoDB tables cannot have foreign keys. So feed\_item.event\_id is enforced by the application.
+
+At 10 lakh rows the indexes give the speed, not the partitions. Partitions help date-range queries and removing old months. Queries with no date filter must look in every partition, so measure both ways with EXPLAIN ANALYZE and record the result.
+
+## 5. API contracts
+
+All endpoints need a JWT except /actuator/health. Every error has one shape: `{ timestamp, status, code, message, fieldErrors[] }`, never a stack trace.
+
+| Endpoint | Request | Success | Errors |
+| --- | --- | --- | --- |
+| POST /api/events | id?, source, type, occurredAt, actor?, subject?, data? (64 KB max) | 202 {eventId, status} | 400, 401, 403, 413, 429 |
+| POST /api/events/test | same body | 202 {eventId, status} | 400, 401, 429 |
+| GET /api/events/{id} | none | 200 event, status, failure reason | 401, 404 |
+| GET /api/feed | type, source, actor, from, to, cursor, limit (50, max 100) | 200 {items, nextCursor, watermark} | 400, 401 |
+| GET /api/feed/updates | since, same filters | 200 {items, watermark, hasMore} | 400, 401 |
+| GET /api/feed/facets | none | 200 {types, sources, actors} | 401 |
+| GET /api/feed-templates | page, size | 200 page | 401 |
+| POST /api/feed-templates | eventType, template, icon, notable | 201 template | 400, 401, 403, 409 duplicate type |
+| GET /api/feed-templates/{id} | none | 200 template | 401, 404 |
+| PUT /api/feed-templates/{id} | full template + version | 200 template | 400, 401, 403, 404, 409 stale version |
+| DELETE /api/feed-templates/{id} | none | 204 | 401, 403, 404 |
+| POST /api/feed-templates/{id}/preview | sample event | 200 {text, icon, notable} | 400, 401, 404 |
+
+Extras add GET /api/events?status=FAILED, POST /api/events/{id}/retry and GET /api/notifications.
+
+## 6. How the hard parts work
+
+### Duplicates and resends
+
+- Insert the event and the outbox row in one transaction. On a duplicate-key error, roll back, read the existing row and return 202. The first copy wins; a different payload under the same id is logged.
+- The spec does not require an id. When it is missing, external\_id is a SHA-256 of source, type, actor, subject, occurredAt and the data with sorted keys.
+- The worker skips events already PROCESSED. The unique key on feed\_item catches two workers racing.
+
+### Queue, retries and failure
+
+- The relay claims unpublished rows with FOR UPDATE SKIP LOCKED, so two instances do not take the same rows, and marks them published only after RabbitMQ confirms.
+- Queues are durable, messages persistent. The worker retries 5 times with exponential backoff, then marks the event FAILED with the reason and dead-letters the message.
+- A sweeper re-queues events still RECEIVED after 5 minutes.
+
+### Slack
+
+- The delivery row is written in the same transaction as the feed item. A separate loop sends about one message per second, honours Retry-After on 429, and stops after 5 attempts.
+- Delivery is **at least once**: a crash after Slack accepts but before SENT is saved gives a duplicate post. An incoming webhook has no idempotency key, so say this openly.
+- FeedNotifier has a mock and a real implementation, chosen by configuration. Seeding creates no delivery rows.
+
+### Live feed and scrolling
+
+History uses a keyset cursor on (occurred\_at, id). New arrivals cannot shift or repeat rows.
+
+Live updates use arrival order (id), because a late event has an old occurred\_at. Ids can commit out of order, so the returned watermark is the highest id among rows older than 5 seconds. The client asks again from there and removes repeats by id. This holds only while the feed transaction is shorter than 5 seconds, so it has a 3 second timeout.
+
+At the top of the page, new items slot into their time position. When scrolled down, a “N new events” banner appears instead.
+
+### Rendering
+
+- Placeholders: actor, subject, source, type, occurredAt and data.\*. A plain parser replaces them; no expression language, so a template cannot run code.
+- Formatters make the spec’s example lines possible: `{{actor|title}}` gives Asha, `{{data.amount|money:data.currency}}` gives ₹12,000 with the en-IN locale.
+- Missing or null values render “—”. Unknown types render “{actor} · {type} · {subject}”.
+- The line is stored at processing time. Editing a template changes new events only, so history stays as it was.
+
+## 7. Database queries, N+1 and replicas
+
+**The main feed query, written by hand.** The redundant `occurred_at <= :at` gives MySQL a clear index range:
+
+```sql
+SELECT id, occurred_at, rendered_text, type, source, actor, icon, notable
+FROM feed_item
+WHERE type = :type
+  AND occurred_at >= :from AND occurred_at < :to
+  AND occurred_at <= :at
+  AND (occurred_at < :at OR id < :id)
+ORDER BY occurred_at DESC, id DESC
+LIMIT 51;
+```
+
+- Build the WHERE clause from the filters actually given, with NamedParameterJdbcTemplate. The common `(:type IS NULL OR type = :type)` trick spoils index use.
+- Fetch limit + 1 rows to know whether there is more. No total count.
+- Check combined filters with EXPLAIN ANALYZE. Add (source, type, occurred\_at, id) only if it shows a need.
+- Other native queries: outbox and delivery claiming with SKIP LOCKED, the facet INSERT IGNORE, and the analytics rollup.
+
+**N+1.** The feed reads one table into a projection, so it cannot occur there. It can occur in the delivery log, where each delivery loads its event lazily. Fix it with @EntityGraph or a join fetch, and write a test that fails if the query count grows with page size. Keep spring.jpa.open-in-view=false.
+
+**Read replica: designed for, not built.** Replication lag would make the live feed miss fresh rows. If history reads ever load the primary, send only history queries to a replica through readOnly transaction routing, and keep writes and live updates on the primary.
+
+**Viewing the schema.** Flyway alone changes the schema. Run `prisma db pull` then `prisma studio` to browse the data. Prisma Studio does not draw relationships, so generate the diagram with prisma-erd-generator or MySQL Workbench. Never run prisma migrate or db push here. Check the introspected partitioned table, and expect no relation lines where there is no foreign key.
+
+## 8. Backend structure
+
+```text
+com.eventripple.activityfeed
+  config/      security, rabbit, openapi, clock
+  event/       controller, service, repository, dto, mapper, entity
+  feed/        controller, service, repository, dto
+  template/    controller, service, repository, dto, mapper, entity, render/
+  notify/      FeedNotifier, SlackNotifier, MockNotifier, delivery
+  messaging/   outbox relay, consumer, dead-letter handling
+  common/      errors, pagination
+```
+
+| Principle or pattern | Where it shows |
+| --- | --- |
+| Single responsibility | Controller handles HTTP, service handles rules, repository handles SQL |
+| Open/closed, Strategy | A new formatter or renderer is a new class |
+| Liskov and interface segregation | Mock and Slack notifiers are interchangeable behind a one-method interface |
+| Dependency inversion | Services depend on FeedNotifier and EventPublisher, not on Slack or RabbitMQ |
+| Publisher-subscriber | Event accepted, then worker consumes |
+| Observer | Feed item created, then notification and facet listeners react in the same transaction |
+| DTO | Entities never leave the service layer; MapStruct maps them |
+
+## 9. Security
+
+- Spring Security resource server checks signature and expiry. Match the method taught in your System Design Day 1. Otherwise use HS256 with a secret of at least 32 bytes from the environment.
+- A service token’s subject must equal the event’s source, so billing cannot post as another service. The test endpoint is exempt for UI users.
+- A role claim limits template changes to admins. It is a small check; full login and roles stays outside the chosen stretch item.
+- There is no login endpoint, since it would have to be public. A script mints a dev token and the UI has a paste-token screen (sessionStorage).
+- Escape &, < and > for Slack, so event data cannot ping a whole channel. React escapes text in the browser.
+- Request size limit, rate limit at Nginx, parameterised SQL, secrets only in environment variables or a secrets manager.
+- Reject occurredAt more than 5 minutes in the future, so a wrong clock cannot pin an item to the top.
+- **Swagger UI** shows every API and DTO, but the spec allows only health without a token. Enable it only under a local `apidocs` profile, and tell the panel.
+
+## 10. UI design
+
+EventRipple uses a flat navy left rail, an off-white page, white work areas and teal used sparingly. The design rules are strict and apply to every screen, the Figma frames and the code.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| Navy (text) | #0D2C6E | Text, headings, left rail, primary buttons, focus ring |
+| Background | #FAFAFA | Page; white #FFFFFF for work areas |
+| Accent (teal) | #00B3A4 | Notable rule, active navigation marker; never small text |
+| Teal tint | #E6F6F4 | Selected row or filter |
+| Hairline | #E7EAF0 | 1 px borders and row dividers |
+| Headings | Sora, sans-serif fallback | Page titles, date headings |
+| Body and controls | DM Sans, sans-serif fallback | Feed lines, forms, tables; tabular figures for times |
+| Corners | 2 px (`rounded-sm`) | Buttons, inputs, drawers |
+
+The product uses its own name and mark. Check layouts against reference screenshots before the Figma frames are final. Errors are shown with an icon and a plain sentence, not an extra colour.
+
+### Rules
+
+- No Inter font, gradients, glows, shadows, glass effects or floating cards.
+- No pill badges, pulsing dots, emoji or three-column feature cards. Icons are thin line icons (Lucide), used only where they carry meaning.
+- Layout is asymmetric: a narrow left rail, a wide reading column and an offset margin for filters.
+- A notable event has a 3 px accent rule and the word “Notable”, so colour is never the only signal.
+- Status is plain text: “Updated 10:14:05”, “Can’t reach the server. Retrying.”
+- Loading shows flat hairline rows with no shimmer. Empty states are one sentence and one action, with no illustration.
+
+### Wireframes
+
+```text
+DASHBOARD (desktop)
+EventRipple│ Live feed                        │ Filters
+           │ Updated 10:14:05                 │ Type    [All]
+Feed       │ ──────────────────────────────── │ Source  [All]
+History    │ 3 new events. Show them          │ Person  [All]
+Rules      │ ──────────────────────────────── │
+Emit event │▌10:14  Payment of ₹12,000         │
+           │▌       received from Acme. Notable│
+           │ ──────────────────────────────── │
+           │ 10:09  Asha created invoice      │
+           │        INV-104                   │
+
+RULE EDITOR
+Rules              │ invoice.created
+────────────────── │ Template  [{{actor|title}} created ...]
+invoice.created    │ Icon      [File]     [x] Notable
+payment.received   │ ────────────────────────────────────────
+New rule           │ Sample data        │ How it reads
+                   │ Delete rule                 [Save rule]
+
+EMIT EVENT
+  Source, type, person, subject, time, data (JSON)
+  [Send event]
+  Accepted 10:14:03 / In feed 10:14:04 / Sent to Slack 10:14:05
+
+HISTORY
+  Type / Source / Person / From / To            Clear filters
+  Monday, 21 December
+  ────────────────────────────────────────
+  10:14  Asha created invoice INV-104
+
+PHONE
+  One column, text tabs at the bottom, "Filters" opens a flat sheet.
+```
+
+**Components:** AppShell, FilterRail, FeedList (virtualised), FeedRow, NewEventsBar, EventDrawer, RuleList, RuleForm, Preview, EventForm, StatusLine, LoadingRows, EmptyState, ErrorState, Notice, TokenGate.
+
+### Copy
+
+Write short, direct sentences and name the action: “Save rule”, “Send event”, “No events match these filters. Clear filters.”, “Couldn’t save. Another admin changed this rule. Reload it.” No marketing words such as “unleash”, “elevate” or “seamless”.
+
+### Accessibility
+
+Keyboard use, a visible navy focus ring, labelled inputs and politely announced new items. All server calls go through one module, `api/client.ts`. The next step is Figma frames at 1440 and 390 px widths.
+
+## 11. Testing and quality
+
+| Level | Tools | Covers |
+| --- | --- | --- |
+| Unit | JUnit, Mockito | Renderer, validation, cursor, retry rules |
+| Integration | Spring Boot Test, Testcontainers (MySQL, RabbitMQ), WireMock | Every API with success and failure paths |
+| Architecture | ArchUnit | Layer rules, no entities in controllers |
+| Quality gates | JaCoCo 80%+ lines, PIT 60%+ on services, SonarQube in Docker | Build fails below the gate |
+| Frontend | Vitest, Testing Library, MSW, axe | Components, states, banner, filters, accessibility |
+| E2E | Playwright | Create rule, emit, see in history; history filters; three runs, no fixed sleeps |
+| Load | k6 | p95 for feed and ingest at 10 lakh rows |
+
+### Edge cases that must have a test
+
+- The same event sent 10 times at once gives one feed item.
+- Missing id; missing actor; null or nested data; unknown type; very long text; emoji.
+- Bad type format, bad date, future date, body over 64 KB, bad cursor, from after to.
+- Two events with the same occurred\_at across a page boundary.
+- A late event arriving while someone scrolls.
+- Worker stopped mid-job; RabbitMQ down during POST (still 202, processed later).
+- Slack returns 500, 429 or times out; retries end in FAILED.
+- Template edited or deleted while events are queued; two admins save at once.
+- Missing, expired or wrongly signed token; a service posting as another source.
+
+## 12. Seed data, deployment and scaling
+
+**Seed.** A script in the repository loads 10 lakh events and feed items across 90 days, at least three sources, with uneven types and actors, using multi-row inserts in chunks. It writes no outbox or delivery rows. A separate emitter sends a steady live stream from billing, crm and support.
+
+**Local.** docker-compose starts mysql, rabbitmq, a webhook mock, two app instances and nginx. Jenkins and SonarQube sit in a separate compose profile.
+
+**Pipeline.** Build, unit tests, integration tests, JaCoCo, PIT, Sonar gate, frontend tests, E2E, image build.
+
+**AWS plan.** CloudFront and S3 for the UI; an Application Load Balancer (in place of Nginx) to ECS Fargate; RDS MySQL Multi-AZ; Amazon MQ for RabbitMQ; Secrets Manager; ECR; CloudWatch. Deploy by rolling update. Roll back to the previous task definition; keep migrations backward compatible so the old version still runs. Keep dev, staging and prod settings in separate Spring profiles.
+
+**Scaling, in the order you would do it:** more API instances; separate worker containers; more consumers; a bigger database; a read replica for history; archive old partitions; only then consider Kafka or sharding.
+
+## 13. Build plan and open questions
+
+| Date | Goal | Done when |
+| --- | --- | --- |
+| Sat 26 Dec | Project setup, schema, security, compose | App starts from a fresh clone |
+| Sun 27 | Ingest, outbox, worker, rendering | An event becomes a feed row |
+| Mon 28 | Feed, updates, templates, Slack | Every API works with integration tests |
+| Tue 29 | Dashboard and rule editor | Live feed with banner |
+| Wed 30 | Emit, history, states, phone layout | Four screens complete |
+| Thu 31 | Seed 10 lakh, EXPLAIN, k6 | Targets checked and recorded |
+| Fri 1 Jan | Close coverage, PIT, Sonar, E2E | All gates green |
+| Sat 2 | Jenkins, deployment plan, README | Fresh-clone run works |
+| Sun 3 | Rehearse the review; extras only if everything is green | You can explain every file |
+
+Write tests with each feature, commit in small steps, and note AI mistakes in AI\_LOG.md as they happen.
+
+### To confirm
+
+- The design review was listed for 24 Dec. Did it happen, and was there feedback to fold in?
+- Which JWT method did System Design Day 1 teach?
+- Which Spring Boot and Java versions did Mini Project 1 use?
+
+### The trade-off to present
+
+**RabbitMQ with an outbox instead of a job table.** You gain per-message retry, dead-lettering and separate scaling of workers. You give up simplicity: one more container, a relay, and a second place where work can be stuck.

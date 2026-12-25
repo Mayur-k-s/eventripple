@@ -1,0 +1,13 @@
+# Environment
+.env
+
+# Build outputs
+backend/target/
+*.jar
+*.war
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
