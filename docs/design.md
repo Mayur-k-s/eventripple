@@ -143,12 +143,16 @@ erDiagram
 
 | Table | Columns | Keys and indexes, with reason |
 | --- | --- | --- |
-| activity\_event | id, source, external\_id, type, actor, subject, occurred\_at, data JSON, received\_at, status (RECEIVED, PROCESSED, FAILED), attempts, failure\_reason | PK id; UNIQUE (source, external\_id) for dedup; (status, received\_at) to find stuck or failed |
+| activity\_event | id, source, external\_id, type, actor, actor\_id, subject, occurred\_at, data JSON, received\_at, status (RECEIVED, PROCESSED, FAILED), attempts, failure\_reason | PK id; UNIQUE (source, external\_id) for dedup; (status, received\_at) to find stuck or failed |
 | outbox | id, event\_id, created\_at, published\_at | (published\_at, id) to find unpublished |
-| feed\_item | id, occurred\_at, event\_id, source, type, actor, subject, rendered\_text, icon, notable, created\_at | PK (occurred\_at, id); KEY (id) for live updates; UNIQUE (event\_id, occurred\_at); (type, occurred\_at, id), (source, occurred\_at, id), (actor, occurred\_at, id) for filters |
+| feed\_item | id, occurred\_at, event\_id, source, type, actor, actor\_id, subject, rendered\_text, icon, notable, created\_at | PK (occurred\_at, id); KEY (id) for live updates; UNIQUE (event\_id, occurred\_at); (type, occurred\_at, id), (source, occurred\_at, id), (actor, occurred\_at, id), (actor\_id, occurred\_at, id) for filters |
 | feed\_template | id, event\_type, template, icon, notable, version, updated\_at | UNIQUE event\_type; version for optimistic locking |
 | notification\_delivery | id, event\_id, message, status (PENDING, SENT, FAILED), attempts, next\_attempt\_at, last\_error, sent\_at | UNIQUE event\_id, one post per event; (status, next\_attempt\_at) to claim due rows |
-| feed\_facet | kind, value | PK (kind, value); fills filter dropdowns without SELECT DISTINCT over 10 lakh rows |
+| feed\_facet | kind, value, label | PK (kind, value); fills filter dropdowns (with optional display label, e.g. actor name) without SELECT DISTINCT over 10 lakh rows |
+
+**Collation.** `source`, `external_id`, `actor_id`, `type`, `event_type` and `feed_facet.value` use `utf8mb4_0900_bin` (case-sensitive) consistently across tables.
+
+**Filtering by person.** Use `actor_id` when present; otherwise fall back to `actor`.
 
 **Changes to the spec’s starting model, and why:** the sender’s id becomes external\_id beside our own numeric key; status columns support retries; icon and subject are copied to feed\_item so a page needs one table; outbox, delivery and facet tables are new.
 
@@ -169,12 +173,12 @@ All endpoints need a JWT except /actuator/health. Every error has one shape: `{ 
 
 | Endpoint | Request | Success | Errors |
 | --- | --- | --- | --- |
-| POST /api/events | id?, source, type, occurredAt, actor?, subject?, data? (64 KB max) | 202 {eventId, status} | 400, 401, 403, 413, 429 |
+| POST /api/events | id?, source, type, occurredAt, actor?, actorId?, subject?, data? (64 KB max) | 202 {eventId, status} | 400, 401, 403, 413, 429 |
 | POST /api/events/test | same body | 202 {eventId, status} | 400, 401, 429 |
 | GET /api/events/{id} | none | 200 event, status, failure reason | 401, 404 |
-| GET /api/feed | type, source, actor, from, to, cursor, limit (50, max 100) | 200 {items, nextCursor, watermark} | 400, 401 |
+| GET /api/feed | type, source, actor, actorId, from, to, cursor, limit (50, max 100) | 200 {items, nextCursor, watermark} | 400, 401 |
 | GET /api/feed/updates | since, same filters | 200 {items, watermark, hasMore} | 400, 401 |
-| GET /api/feed/facets | none | 200 {types, sources, actors} | 401 |
+| GET /api/feed/facets | none | 200 {types, sources, actors} (actors include optional `label` from `feed_facet.label`) | 401 |
 | GET /api/feed-templates | page, size | 200 page | 401 |
 | POST /api/feed-templates | eventType, template, icon, notable | 201 template | 400, 401, 403, 409 duplicate type |
 | GET /api/feed-templates/{id} | none | 200 template | 401, 404 |
@@ -189,7 +193,7 @@ Extras add GET /api/events?status=FAILED, POST /api/events/{id}/retry and GET /a
 ### Duplicates and resends
 
 - Insert the event and the outbox row in one transaction. On a duplicate-key error, roll back, read the existing row and return 202. The first copy wins; a different payload under the same id is logged.
-- The spec does not require an id. When it is missing, external\_id is a SHA-256 of source, type, actor, subject, occurredAt and the data with sorted keys.
+- The spec does not require an id. When it is missing, external\_id is a SHA-256 of source, type, actor, actorId, subject, occurredAt and the data with sorted keys.
 - The worker skips events already PROCESSED. The unique key on feed\_item catches two workers racing.
 
 ### Queue, retries and failure

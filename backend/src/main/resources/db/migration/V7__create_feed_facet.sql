@@ -1,0 +1,6 @@
+CREATE TABLE feed_facet (
+    kind VARCHAR(16) NOT NULL,
+    value VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL,
+    label VARCHAR(128) NULL,
+    PRIMARY KEY (kind, value)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
