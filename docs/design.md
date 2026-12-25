@@ -22,7 +22,7 @@ The hard parts are resent events, a feed that moves while people scroll, and spe
 
 ### Required (build first)
 
-- Receive events (202, processed in the background), with validation: source, type, occurredAt required; type is noun.verb.
+- Receive events (202, processed in the background), with validation: source, type, occurredAt required; type is lowercase dotted segments (allowing underscores after the first letter of each part, e.g. `invoice.created`, `ticket.status_changed`).
 - Templates: create, read, update, delete, preview, icon, notable switch. Missing placeholder shows “—”; unknown type shows a generic line.
 - Feed: newest first, filters for type, source, actor and date range, endless history.
 - Slack for notable events, behind a FeedNotifier interface, retried up to a limit, then FAILED with the reason.
@@ -158,6 +158,8 @@ erDiagram
 
 **Time.** Store UTC in DATETIME(3); convert +05:30 and other offsets on input; the UI shows local time.
 
+**JSON decimals.** MySQL `JSON` stores floating-point numbers as IEEE-754 doubles, keeping only about 15 significant digits for decimal values in `data`.
+
 ### Partitioning
 
 feed\_item is partitioned by month with RANGE COLUMNS(occurred\_at), plus a catch-all for the future. A monthly job splits the next month out of the catch-all. MySQL imposes two limits, and both shape this design:
@@ -221,7 +223,7 @@ At the top of the page, new items slot into their time position. When scrolled d
 - Placeholders: actor, subject, source, type, occurredAt and data.\*. A plain parser replaces them; no expression language, so a template cannot run code.
 - Formatters make the spec’s example lines possible: `{{actor|title}}` gives Asha, `{{data.amount|money:data.currency}}` gives ₹12,000 with the en-IN locale.
 - Missing or null values render “—”. Unknown types render “{actor} · {type} · {subject}”.
-- The line is stored at processing time. Editing a template changes new events only, so history stays as it was.
+- The line is stored at processing time. Editing a template never rewrites existing feed lines; the new wording applies only to lines created after the change.
 
 ## 7. Database queries, N+1 and replicas
 
@@ -247,7 +249,7 @@ LIMIT 51;
 
 **Read replica: designed for, not built.** Replication lag would make the live feed miss fresh rows. If history reads ever load the primary, send only history queries to a replica through readOnly transaction routing, and keep writes and live updates on the primary.
 
-**Viewing the schema.** Flyway alone changes the schema. Run `prisma db pull` then `prisma studio` to browse the data. Prisma Studio does not draw relationships, so generate the diagram with prisma-erd-generator or MySQL Workbench. Never run prisma migrate or db push here. Check the introspected partitioned table, and expect no relation lines where there is no foreign key.
+**Viewing the schema.** Flyway alone changes the schema. Run Prisma Studio (`prisma@7.10.0`) directly on the host pointing at `127.0.0.1:${DB_PORT}` (port `${DB_VIEWER_PORT:-5556}`) to browse the data, since Studio validates the browser `Origin` header against its own listening URL. Never run `prisma migrate` or `db push` here.
 
 ## 8. Backend structure
 
@@ -281,7 +283,7 @@ com.eventripple.activityfeed
 - Escape &, < and > for Slack, so event data cannot ping a whole channel. React escapes text in the browser.
 - Request size limit, rate limit at Nginx, parameterised SQL, secrets only in environment variables or a secrets manager.
 - Reject occurredAt more than 5 minutes in the future, so a wrong clock cannot pin an item to the top.
-- **Swagger UI** shows every API and DTO, but the spec allows only health without a token. Enable it only under a local `apidocs` profile, and tell the panel.
+- **Swagger UI** shows every API and DTO, but the spec allows only health without a token. Enable it only under the `dev` profile, and tell the panel.
 
 ## 10. UI design
 

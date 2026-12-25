@@ -17,3 +17,12 @@
 - **How it was noticed:** The test failed when running `./mvnw clean verify`.
 - **What was changed:** Updated the test to assert `DataAccessException` and that the error message contains the constraint name.
 - **What was learned:** MySQL error `3819` (SQL state `HY000`) is translated by Spring JDBC to `UncategorizedSQLException`, so checking `DataAccessException` with the constraint name matches the real behavior.
+
+## 3. 25 Dec — Receive events (BigDecimal deserialization)
+
+- **Date and step:** 25 Dec, receive events
+- **What was asked:** Keep decimals in `data` exact using `BigDecimal` instead of `Double`.
+- **What the AI did wrong:** Set `spring.jackson.deserialization.use-big-decimal-for-floats: true` in `application.yml`, which had no effect in Spring Boot 4 / Jackson 3.
+- **How it was noticed:** The integration test asserting exact `BigDecimal` precision caught it when it failed.
+- **What was changed:** Removed the property from `application.yml` and added `JacksonConfig.java` with a `JsonMapperBuilderCustomizer` enabling `DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS`.
+- **What was learned:** Verify Jackson 3 configuration behavior with a real test instead of relying on Spring Boot 3 property names.

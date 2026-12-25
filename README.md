@@ -36,6 +36,37 @@ If any default host port (`SERVER_PORT`, `DB_PORT`, `RABBITMQ_PORT`, or `RABBITM
    ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
    ```
 
+   In `dev`, Swagger UI is available at `http://localhost:${SERVER_PORT}/swagger-ui/index.html`.
+
+## View the database (Prisma Studio)
+
+Run Prisma Studio directly on your host (so its origin check matches your browser). From the repository root:
+
+```bash
+set -a; source .env; set +a
+DB_URL=$(node -e 'console.log(`mysql://${encodeURIComponent(process.env.DB_USER)}:${encodeURIComponent(process.env.DB_PASSWORD)}@127.0.0.1:${process.env.DB_PORT}/${encodeURIComponent(process.env.DB_NAME)}`)')
+npx --yes prisma@7.10.0 studio --url "$DB_URL" --port "${DB_VIEWER_PORT:-5556}"
+```
+
+Never run `prisma migrate` or `prisma db push`; Flyway owns the schema.
+
+## Send a test event
+
+```bash
+curl -i -X POST "http://localhost:${SERVER_PORT}/api/events" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "evt-demo-1",
+    "source": "billing",
+    "type": "invoice.created",
+    "occurredAt": "2026-12-25T15:30:00.123+05:30",
+    "actor": "Asha",
+    "actorId": "u-1",
+    "subject": "INV-104",
+    "data": { "amount": 12000.50, "currency": "INR" }
+  }'
+```
+
 ## Check health
 
 Only the `health` Actuator endpoint is exposed (with full details enabled in `dev` only). Using `SERVER_PORT` from your `.env` (default `8081` in `.env.example`):
