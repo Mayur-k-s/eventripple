@@ -134,4 +134,19 @@ public class ActivityEvent {
     public String getFailureReason() {
         return failureReason;
     }
+
+    public void markProcessed() {
+        this.status = EventStatus.PROCESSED;
+        this.failureReason = null;
+    }
+
+    public int incrementAttempts() {
+        this.attempts += 1;
+        return this.attempts;
+    }
+
+    public void markFailed(String failureReason) {
+        this.status = EventStatus.FAILED;
+        this.failureReason = failureReason;
+    }
 }

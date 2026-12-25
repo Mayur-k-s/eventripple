@@ -73,7 +73,10 @@ Only the `health` Actuator endpoint is exposed (with full details enabled in `de
 
 ```bash
 curl -i http://localhost:${SERVER_PORT}/actuator/health
+curl -i http://localhost:${SERVER_PORT}/actuator/health/readiness
 ```
+
+`/actuator/health/readiness` depends only on the database (`readinessState` and `db`), not RabbitMQ; `/actuator/health` reports RabbitMQ as well.
 
 ## Test
 

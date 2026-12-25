@@ -30,7 +30,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "RABBITMQ_HOST=service-connection",
         "RABBITMQ_PORT=0",
         "RABBITMQ_USER=service-connection",
-        "RABBITMQ_PASSWORD=service-connection"
+        "RABBITMQ_PASSWORD=service-connection",
+        "eventripple.messaging.relay-enabled=false"
 })
 @Testcontainers
 class SchemaIntegrationTest {

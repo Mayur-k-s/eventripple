@@ -26,3 +26,12 @@
 - **How it was noticed:** The integration test asserting exact `BigDecimal` precision caught it when it failed.
 - **What was changed:** Removed the property from `application.yml` and added `JacksonConfig.java` with a `JsonMapperBuilderCustomizer` enabling `DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS`.
 - **What was learned:** Verify Jackson 3 configuration behavior with a real test instead of relying on Spring Boot 3 property names.
+
+## 4. 26 Dec — Outbox relay, RabbitMQ worker, and retries
+
+- **Date and step:** 26 Dec, outbox relay, RabbitMQ worker, and retries
+- **What was asked:** Plan the outbox relay, RabbitMQ consumer, and retry flow for Step 4.
+- **What the AI did wrong:** The Step 4 plan used `INSERT IGNORE` for `feed_item`, which could hide data errors, and would have held relay row locks through a separate 5s confirm wait per message.
+- **How it was noticed:** Caught during plan review before implementation.
+- **What was changed:** Switched `feed_item` writes to a plain `INSERT` inside the locked `activity_event` transaction, and changed `OutboxRelay` to publish the batch first and wait for confirms with one shared 5s deadline.
+- **What was learned:** Avoid `INSERT IGNORE` when application locking already guards idempotency, and use a single shared confirm deadline so relay row locks are not held per message.

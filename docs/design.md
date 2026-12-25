@@ -171,7 +171,7 @@ At 10 lakh rows the indexes give the speed, not the partitions. Partitions help 
 
 ## 5. API contracts
 
-All endpoints need a JWT except /actuator/health. Every error has one shape: `{ timestamp, status, code, message, fieldErrors[] }`, never a stack trace.
+- All endpoints need a JWT except /actuator/health. `/actuator/health/readiness` checks only `readinessState` and `db` (not RabbitMQ), while `/actuator/health` still reports RabbitMQ. Every error has one shape: `{ timestamp, status, code, message, fieldErrors[] }`, never a stack trace.
 
 | Endpoint | Request | Success | Errors |
 | --- | --- | --- | --- |
@@ -201,7 +201,7 @@ Extras add GET /api/events?status=FAILED, POST /api/events/{id}/retry and GET /a
 ### Queue, retries and failure
 
 - The relay claims unpublished rows with FOR UPDATE SKIP LOCKED, so two instances do not take the same rows, and marks them published only after RabbitMQ confirms.
-- Queues are durable, messages persistent. The worker retries 5 times with exponential backoff, then marks the event FAILED with the reason and dead-letters the message.
+- Queues are durable, messages persistent. The worker allows 4 total attempts, using durable TTL retry queues for delays of 5s, 30s, and 2m (no in-memory retry and no instant requeue except when retry/DLQ publish is unconfirmed). After the 4th failure it marks the event FAILED with a sanitized reason (no payload) and dead-letters the message.
 - A sweeper re-queues events still RECEIVED after 5 minutes.
 
 ### Slack
@@ -221,7 +221,7 @@ At the top of the page, new items slot into their time position. When scrolled d
 ### Rendering
 
 - Placeholders: actor, subject, source, type, occurredAt and data.\*. A plain parser replaces them; no expression language, so a template cannot run code.
-- Formatters make the spec’s example lines possible: `{{actor|title}}` gives Asha, `{{data.amount|money:data.currency}}` gives ₹12,000 with the en-IN locale.
+- Formatters make the spec’s example lines possible: `{{actor|title}}` gives Asha, `{{data.amount|money:data.currency}}` gives ₹12,000 with the en-IN locale. If currency is missing, the number is formatted without a currency symbol (no default to INR).
 - Missing or null values render “—”. Unknown types render “{actor} · {type} · {subject}”.
 - The line is stored at processing time. Editing a template never rewrites existing feed lines; the new wording applies only to lines created after the change.
 

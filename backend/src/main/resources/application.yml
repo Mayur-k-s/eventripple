@@ -21,6 +21,27 @@ spring:
     port: ${RABBITMQ_PORT}
     username: ${RABBITMQ_USER}
     password: ${RABBITMQ_PASSWORD}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        acknowledge-mode: manual
+        default-requeue-rejected: false
+        prefetch: 10
+
+eventripple:
+  messaging:
+    relay-enabled: true
+    relay-interval-ms: 1000
+    relay-batch-size: 100
+    confirm-timeout-ms: 5000
+    max-attempts: 4
+    retry-delays-ms:
+      - 5000
+      - 30000
+      - 120000
 
 server:
   port: ${SERVER_PORT:8080}
@@ -33,6 +54,11 @@ management:
   endpoint:
     health:
       show-details: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
 
 springdoc:
   api-docs:
