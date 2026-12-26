@@ -168,7 +168,23 @@ Same settings as the official run: **10 VUs for 30s** (`feed_reads`), **100 req/
 | Deadlocks / retries | `0` | **`0` new InnoDB deadlocks** (timestamp stayed `16:24:50`), **`0` retry warnings** | **✓ PASS** |
 | Queue + outbox drain time after `k6` | — | **`42 s`** (1,973 events, `0` DLQ) | ✓ Drained |
 
-*(Notable `notification_delivery` rows in this run: `360` total — `141` sent, `219` `PENDING` at drain — ~360 s / ~6 min total at Slack's ~1 msg/s limit, ~219 s remaining at drain. Latency variance between the two single-instance runs — `35.12 ms` vs `88.70 ms` feed p95 and `98.18 ms` vs `110.37 ms` ingest p95 — was not investigated further.)*
+*(Notable `notification_delivery` rows in this run: `360` total — `141` sent, `219` `PENDING` at drain — ~360 s / ~6 min total at Slack's ~1 msg/s limit, ~219 s remaining at drain. This slower run did **not** repeat in the 3 clean runs below; its exact cause was not verified because no CPU snapshot was captured during it.)*
+
+### Repeated Clean-State Verification (3 Consecutive Runs — Official Post-Fix Figures)
+
+Single fixed instance on `:8081` (PID `4437`), `mock` mode confirmed, `outbox_pending=0`, `events_received=0`, `nd_pending=0`, `k6_events=0`, all 7 RabbitMQ queues `0` before **every** run. Identical settings each time: **10 VUs for 30s** (`feed_reads`), **100 req/s for 20s** (`event_ingest`), followed by queue drain check, InnoDB deadlock check, and `scripts/cleanup-k6.sql`.
+
+| Run | Reads completed | Feed p95 (`< 200 ms`) | Feed avg / p99 | Ingest p95 (`< 150 ms`) | Ingest avg / p99 | Failures | Dropped iters | Drain time | New InnoDB deadlocks |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Rep 1** | **23,569** | **`19.86 ms`** ✓ | 12.60 / 33.11 ms | **`10.67 ms`** ✓ | 8.02 / 40.51 ms | **0 / 25,568** (0.00%) | 2 | **10 s** | **0** |
+| **Rep 2** | **24,100** | **`18.91 ms`** ✓ | 12.31 / 28.28 ms | **`8.75 ms`** ✓ | 6.34 / 12.42 ms | **0 / 26,101** (0.00%) | 0 | **10 s** | **0** |
+| **Rep 3** | **24,953** | **`17.57 ms`** ✓ | 11.89 / 27.11 ms | **`9.60 ms`** ✓ | 6.47 / 14.12 ms | **0 / 26,954** (0.00%) | 0 | **9 s** | **0** |
+
+- **Totals across all 3 runs:** **72,622** feed reads + **6,001** ingested events = **78,623 requests**, **0 failures (`0.00%`)**, **0 new InnoDB deadlocks** (`LATEST DETECTED DEADLOCK` stayed at `2026-12-26 16:24:50`), **0 deadlock retry warnings** in app logs, **`0` DLQ**.
+- **Per-query feed p95 range across the 3 runs:** first page `17.26–19.72 ms`, deep page (~500k) `17.64–20.48 ms`, filtered `18.02–19.89 ms`, updates `16.53–18.68 ms`.
+- **Host load snapshots before each run:** Rep 1 `2.71` (`spotlightknowledged.updater` `16.7%`), Rep 2 `4.96` (`VirtualMachine` `43.3%`, `WhatsApp` `30.6%`), Rep 3 `5.47` (`VirtualMachine` `163.2%`, `corespotlightd` `35.7%`). Even with those background host spikes, latency remained flat (`17.57–19.86 ms` feed, `8.75–10.67 ms` ingest).
+- **Cleanup & Slack pacing:** `cleanup-k6.sql` removed `349` notifications / `1,999` events (Rep 1), `340` / `2,001` (Rep 2), and `340` / `2,001` (Rep 3), with `k6_left=0` and `nd_pending=0` verified before each next run. At Slack's **~1 msg/s** limit, `340–349` notable notifications per 20s burst take **~5 min 40 s – 5 min 49 s**.
+- **Slowdown conclusion:** The earlier `88.70 ms` feed / `110.37 ms` ingest / `42 s` drain run did **not** repeat across 3 consecutive runs; no code change is warranted.
 
 **Slack notification pacing (~1 message per second):**  
 Because `invoice.created` is `notable=true` in the local dev `feed_template`, the official run created **336** `notification_delivery` rows (`50` marked `SENT` by `MockFeedNotifier` during/immediately after the run, and **`286` still `PENDING`** when RabbitMQ and `outbox` finished draining at `t+16s`). Under Slack's rate limit of **about 1 message per second** (`NotificationSender` paces at `~1/s`):
@@ -221,6 +237,7 @@ Because `invoice.created` is `notable=true` in the local dev `feed_template`, th
 - **Earlier Runs A + B cleanup:** `scripts/cleanup-k6.sql` deleted `613` `notification_delivery`, `3,482` `outbox`, `3,482` `feed_item`, `3,482` `activity_event`, `0` unused facets.
 - **Official Run cleanup (after all 7 RabbitMQ queues reached `0`):** `scripts/cleanup-k6.sql` deleted `336` `notification_delivery`, `1,989` `outbox`, `1,989` `feed_item`, `1,989` `activity_event`, `0` unused facets.
 - **Post-Deadlock-Fix Run cleanup:** `scripts/cleanup-k6.sql` deleted `360` `notification_delivery`, `1,973` `outbox`, `1,973` `feed_item`, `1,973` `activity_event`, `0` unused facets.
+- **3-Run Clean-State Verification cleanup:** deleted `349` / `1,999` (Rep 1), `340` / `2,001` (Rep 2), and `340` / `2,001` (Rep 3), leaving `k6_left = 0` and `nd_pending = 0`.
 - **Final DB state verified:** `activity_event: 1,000,006`, `feed_item: 1,000,006`, `outbox: 6`, `notification_delivery: 2`, `feed_facet: 224`, `remaining_k6_events: 0`, `remaining_seed_events: 1,000,000`.
 - All **1,000,000 seeded rows (`seed-v1-`)** and **6 original dev rows** were **kept** as requested.
 - To remove seeded rows later:
