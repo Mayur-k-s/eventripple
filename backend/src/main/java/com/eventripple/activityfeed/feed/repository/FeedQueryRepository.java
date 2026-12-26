@@ -82,12 +82,12 @@ public class FeedQueryRepository {
 
     public long currentWatermark(Instant safeCutoffUtc) {
         LocalDateTime cutoff = LocalDateTime.ofInstant(safeCutoffUtc, ZoneOffset.UTC);
-        Long value = jdbc.queryForObject(
-                "SELECT COALESCE(MAX(id), 0) FROM feed_item WHERE created_at <= :cutoff",
+        List<Long> values = jdbc.query(
+                "SELECT id FROM feed_item WHERE created_at <= :cutoff ORDER BY id DESC LIMIT 1",
                 new MapSqlParameterSource("cutoff", cutoff),
-                Long.class
+                (rs, rowNum) -> rs.getLong("id")
         );
-        return value == null ? 0L : value;
+        return values.isEmpty() ? 0L : values.get(0);
     }
 
     public FeedFacetsResponse findFacets() {

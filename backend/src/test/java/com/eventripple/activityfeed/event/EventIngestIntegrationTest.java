@@ -17,7 +17,12 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import com.eventripple.activityfeed.event.entity.ActivityEvent;
+import com.eventripple.activityfeed.event.entity.OutboxEntry;
+import com.eventripple.activityfeed.event.repository.ActivityEventRepository;
 import com.eventripple.activityfeed.event.repository.OutboxRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -43,8 +48,15 @@ import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+
+import org.springframework.dao.CannotAcquireLockException;
+import java.sql.SQLException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -83,6 +95,12 @@ class EventIngestIntegrationTest {
 
     @MockitoSpyBean
     private OutboxRepository outboxRepository;
+
+    @MockitoSpyBean
+    private ActivityEventRepository activityEventRepository;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     private final JsonMapper jsonMapper = JsonMapper.builder()
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
@@ -347,6 +365,119 @@ class EventIngestIntegrationTest {
             HttpResponse<String> res = post("/api/events", body);
             assertThat(res.statusCode()).isEqualTo(500);
             assertStandardError(res.body(), 500);
+            assertThat(count("activity_event")).isZero();
+            assertThat(count("outbox")).isZero();
+        } finally {
+            reset(outboxRepository);
+        }
+    }
+
+    @Test
+    void deadlockOnOutboxInsertRetriesOutsideFailedTxAndSucceeds() throws Exception {
+        CannotAcquireLockException deadlock = new CannotAcquireLockException(
+                "Deadlock found when trying to get lock; try restarting transaction",
+                new SQLException("Deadlock found when trying to get lock; try restarting transaction", "40001", 1213)
+        );
+        AtomicInteger calls = new AtomicInteger();
+        doAnswer(inv -> {
+            if (calls.incrementAndGet() == 1) {
+                throw deadlock;
+            }
+            OutboxEntry entry = inv.getArgument(0);
+            entityManager.persist(entry);
+            entityManager.flush();
+            return entry;
+        }).when(outboxRepository).saveAndFlush(any());
+        try {
+            String body = """
+                    {
+                      "id": "evt-deadlock-retry",
+                      "source": "crm",
+                      "type": "lead.created",
+                      "occurredAt": "2026-12-25T10:00:00Z"
+                    }
+                    """;
+            HttpResponse<String> res = post("/api/events", body);
+            assertThat(res.statusCode()).isEqualTo(202);
+            assertThat(calls.get()).isEqualTo(2);
+            assertThat(count("activity_event")).isEqualTo(1);
+            assertThat(count("outbox")).isEqualTo(1);
+        } finally {
+            reset(outboxRepository);
+        }
+    }
+
+    @Test
+    void deadlockFollowedByDuplicateStillReturns202WithExistingEventId() throws Exception {
+        CannotAcquireLockException deadlock = new CannotAcquireLockException(
+                "Deadlock found when trying to get lock; try restarting transaction",
+                new SQLException("Deadlock found when trying to get lock; try restarting transaction", "40001", 1213)
+        );
+        AtomicInteger calls = new AtomicInteger();
+        // Before attempt 1 writes, commit a winning row in a separate thread/tx, then fail attempt 1 with deadlock 1213.
+        doAnswer(inv -> {
+            if (calls.incrementAndGet() == 1) {
+                java.util.concurrent.CompletableFuture.runAsync(() -> jdbcTemplate.update(
+                        """
+                        INSERT INTO activity_event (
+                            source, external_id, type, occurred_at, data, received_at, status, attempts
+                        ) VALUES ('crm', 'evt-deadlock-dup', 'lead.created', '2026-12-25 10:00:00.000', '{}', '2026-12-25 10:00:00.000', 'RECEIVED', 0)
+                        """
+                )).join();
+                throw deadlock;
+            }
+            ActivityEvent event = inv.getArgument(0);
+            try {
+                entityManager.persist(event);
+                entityManager.flush();
+                return event;
+            } catch (RuntimeException ex) {
+                throw new org.springframework.dao.DataIntegrityViolationException(ex.getMessage(), ex);
+            }
+        }).when(activityEventRepository).saveAndFlush(any());
+        try {
+            String body = """
+                    {
+                      "id": "evt-deadlock-dup",
+                      "source": "crm",
+                      "type": "lead.created",
+                      "occurredAt": "2026-12-25T10:00:00Z"
+                    }
+                    """;
+            HttpResponse<String> res = post("/api/events", body);
+            Long winnerId = jdbcTemplate.queryForObject(
+                    "SELECT id FROM activity_event WHERE source = 'crm' AND external_id = 'evt-deadlock-dup'",
+                    Long.class
+            );
+            assertThat(res.statusCode()).isEqualTo(202);
+            assertThat(jsonMapper.readTree(res.body()).get("eventId").asLong()).isEqualTo(winnerId);
+            assertThat(calls.get()).isEqualTo(2);
+            assertThat(count("activity_event")).isEqualTo(1);
+        } finally {
+            reset(activityEventRepository);
+        }
+    }
+
+    @Test
+    void deadlockExhaustedReturns500AndLeavesNoEvent() throws Exception {
+        CannotAcquireLockException deadlock = new CannotAcquireLockException(
+                "Deadlock found when trying to get lock; try restarting transaction",
+                new SQLException("Deadlock found when trying to get lock; try restarting transaction", "40001", 1213)
+        );
+        doThrow(deadlock).when(outboxRepository).saveAndFlush(any());
+        try {
+            String body = """
+                    {
+                      "id": "evt-deadlock-fail",
+                      "source": "crm",
+                      "type": "lead.created",
+                      "occurredAt": "2026-12-25T10:00:00Z"
+                    }
+                    """;
+            HttpResponse<String> res = post("/api/events", body);
+            assertThat(res.statusCode()).isEqualTo(500);
+            assertStandardError(res.body(), 500);
+            verify(outboxRepository, times(3)).saveAndFlush(any());
             assertThat(count("activity_event")).isZero();
             assertThat(count("outbox")).isZero();
         } finally {

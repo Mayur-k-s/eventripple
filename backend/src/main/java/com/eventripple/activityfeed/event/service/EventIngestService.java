@@ -10,6 +10,7 @@ import com.eventripple.activityfeed.event.repository.OutboxRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -24,6 +25,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
+import java.util.concurrent.ThreadLocalRandom;
 
 @Service
 public class EventIngestService {
@@ -31,6 +33,10 @@ public class EventIngestService {
     private static final Logger log = LoggerFactory.getLogger(EventIngestService.class);
     private static final Duration MAX_FUTURE_SKEW = Duration.ofMinutes(5);
     private static final int MYSQL_DUPLICATE_KEY_ERROR = 1062;
+    private static final int MYSQL_DEADLOCK_ERROR = 1213;
+    private static final int MAX_DEADLOCK_ATTEMPTS = 3;
+    private static final long DEADLOCK_BACKOFF_BASE_MS = 10L;
+    private static final long DEADLOCK_BACKOFF_JITTER_MS = 15L;
     private static final String SOURCE_EXTERNAL_ID_KEY = "uq_activity_event_source_external_id";
 
     private final ActivityEventRepository activityEventRepository;
@@ -88,26 +94,41 @@ public class EventIngestService {
                 );
 
         try (var ignored = MDC.putCloseable("eventId", externalId)) {
-            try {
-                ActivityEvent saved = writeTx.execute(status -> {
-                    ActivityEvent event = eventMapper.toEntity(
-                            request,
-                            externalId,
-                            occurredAt,
-                            canonicalDataJson,
-                            now
+            for (int attempt = 1; attempt <= MAX_DEADLOCK_ATTEMPTS; attempt++) {
+                try {
+                    ActivityEvent saved = writeTx.execute(status -> {
+                        ActivityEvent event = eventMapper.toEntity(
+                                request,
+                                externalId,
+                                occurredAt,
+                                canonicalDataJson,
+                                now
+                        );
+                        ActivityEvent persisted = activityEventRepository.saveAndFlush(event);
+                        outboxRepository.saveAndFlush(new OutboxEntry(persisted.getId(), now));
+                        return persisted;
+                    });
+                    return eventMapper.toAcceptedResponse(saved);
+                } catch (DataIntegrityViolationException ex) {
+                    if (!isDuplicateSourceExternalId(ex)) {
+                        throw ex;
+                    }
+                    return handleDuplicate(request, externalId, occurredAt, normalizedData);
+                } catch (DataAccessException ex) {
+                    if (!isDeadlock(ex) || attempt == MAX_DEADLOCK_ATTEMPTS) {
+                        throw ex;
+                    }
+                    log.warn(
+                            "MySQL deadlock during event ingest (attempt {}/{}), retrying: source={}, externalId={}",
+                            attempt,
+                            MAX_DEADLOCK_ATTEMPTS,
+                            request.source(),
+                            externalId
                     );
-                    ActivityEvent persisted = activityEventRepository.saveAndFlush(event);
-                    outboxRepository.saveAndFlush(new OutboxEntry(persisted.getId(), now));
-                    return persisted;
-                });
-                return eventMapper.toAcceptedResponse(saved);
-            } catch (DataIntegrityViolationException ex) {
-                if (!isDuplicateSourceExternalId(ex)) {
-                    throw ex;
+                    sleepBeforeRetry(attempt);
                 }
-                return handleDuplicate(request, externalId, occurredAt, normalizedData);
             }
+            throw new IllegalStateException("Unreachable: deadlock retry loop exited without returning or throwing");
         }
     }
 
@@ -156,5 +177,27 @@ public class EventIngestService {
             current = current.getCause();
         }
         return false;
+    }
+
+    private boolean isDeadlock(Throwable throwable) {
+        Throwable current = throwable;
+        while (current != null) {
+            if (current instanceof SQLException sqlEx && sqlEx.getErrorCode() == MYSQL_DEADLOCK_ERROR) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
+    }
+
+    private void sleepBeforeRetry(int attempt) {
+        long delayMs = DEADLOCK_BACKOFF_BASE_MS * attempt
+                + ThreadLocalRandom.current().nextLong(DEADLOCK_BACKOFF_JITTER_MS);
+        try {
+            Thread.sleep(delayMs);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while retrying after deadlock", ex);
+        }
     }
 }

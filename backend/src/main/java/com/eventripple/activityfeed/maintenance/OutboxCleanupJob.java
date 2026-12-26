@@ -5,6 +5,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -22,11 +25,20 @@ public class OutboxCleanupJob {
     private final JdbcTemplate jdbcTemplate;
     private final MaintenanceProperties properties;
     private final Clock clock;
+    private final TransactionTemplate txTemplate;
 
-    public OutboxCleanupJob(JdbcTemplate jdbcTemplate, MaintenanceProperties properties, Clock clock) {
+    public OutboxCleanupJob(
+            JdbcTemplate jdbcTemplate,
+            MaintenanceProperties properties,
+            Clock clock,
+            PlatformTransactionManager transactionManager
+    ) {
         this.jdbcTemplate = jdbcTemplate;
         this.properties = properties;
         this.clock = clock;
+        this.txTemplate = new TransactionTemplate(transactionManager);
+        this.txTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.txTemplate.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     @Scheduled(fixedDelayString = "${eventripple.maintenance.outbox-cleanup-interval-ms:3600000}")
@@ -57,7 +69,7 @@ public class OutboxCleanupJob {
             int totalDeleted = 0;
             int deleted;
             do {
-                deleted = jdbcTemplate.update(
+                Integer batchDeleted = txTemplate.execute(status -> jdbcTemplate.update(
                         """
                         DELETE FROM outbox
                         WHERE published_at IS NOT NULL
@@ -66,7 +78,8 @@ public class OutboxCleanupJob {
                         """,
                         cutoffUtc,
                         batchSize
-                );
+                ));
+                deleted = batchDeleted == null ? 0 : batchDeleted;
                 totalDeleted += deleted;
             } while (deleted == batchSize);
 

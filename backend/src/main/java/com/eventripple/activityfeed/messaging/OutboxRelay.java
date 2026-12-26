@@ -46,6 +46,7 @@ public class OutboxRelay {
         this.clock = clock;
         this.txTemplate = new TransactionTemplate(transactionManager);
         this.txTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.txTemplate.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     @Scheduled(fixedDelayString = "${eventripple.messaging.relay-interval-ms:1000}")

@@ -49,6 +49,7 @@ public class UnprocessedEventSweeper {
         this.clock = clock;
         this.txTemplate = new TransactionTemplate(transactionManager);
         this.txTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.txTemplate.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     @Scheduled(fixedDelayString = "${eventripple.messaging.sweeper-interval-ms:60000}")
