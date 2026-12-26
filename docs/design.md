@@ -256,7 +256,14 @@ LIMIT 51;
 - Check combined filters with EXPLAIN ANALYZE. Add (source, type, occurred\_at, id) only if it shows a need.
 - Other native queries: outbox and delivery claiming with SKIP LOCKED, the facet upsert (`INSERT INTO feed_facet ... ON DUPLICATE KEY UPDATE label = COALESCE(VALUES(label), label)`), and the analytics rollup.
 
-**N+1.** The feed reads one table into a projection, so it cannot occur there. It can occur in the delivery log, where each delivery loads its event lazily. Fix it with @EntityGraph or a join fetch, and write a test that fails if the query count grows with page size. Keep spring.jpa.open-in-view=false.
+**N+1.** The feed reads one table into a projection, so it cannot occur there. It can occur in the delivery log (`NotificationDelivery.event`, `@ManyToOne(fetch = FetchType.LAZY)`). Production keeps **`@EntityGraph(attributePaths = "event")`** on `NotificationDeliveryRepository`, with `spring.jpa.open-in-view=false`. Tests compare all three fixes on 10 rows (`NotificationNPlusOneComparisonTest`, `NotificationBatchFetchComparisonTest`, and `SlackNotificationIntegrationTest.notificationsEndpointHasNoNPlusOneQueries`):
+
+| Approach | SQL statements (10 rows) | Status | When to use | Trade-offs |
+|---|---:|---|---|---|
+| `LAZY` (no fetch hint) | **11** (`1 + 10`) | Avoid (demo in test) | Never when reading the association in a loop | Fires one extra `SELECT` per row |
+| **`@EntityGraph`** | **1** (`2` with `Page` `COUNT(*)`) | **Production** | Derived Spring Data queries (`findAllByOrderByIdDesc`, `findByStatusOrderByIdDesc`) where you want eager loading per method without writing JPQL | Uses a `LEFT JOIN`; clean and declarative, and plays well with `Pageable` on `@ManyToOne` |
+| **`JOIN FETCH`** | **1** | Test only | Custom JPQL/HQL queries with explicit join semantics (`INNER` vs `LEFT`), multi-level fetches, or conditions on the joined entity | For `@OneToMany` collections combined with pagination (`setMaxResults`), Hibernate warns `HHH90003004` and paginates in memory; fine on `@ManyToOne` |
+| **Batch fetching** (`hibernate.default_batch_fetch_size`) | **4** (`1 + ceil(10/4)` with size `4`) | Test only | Safety net for unpredictable lazy graphs, or paginating `@OneToMany` collections safely without cartesian-product rows or in-memory paging | Still `1 + ceil(N/batch)` round trips instead of `1`, and a global setting can change queries across the whole app |
 
 **Read replica: designed for, not built.** Replication lag would make the live feed miss fresh rows. If history reads ever load the primary, send only history queries to a replica through readOnly transaction routing, and keep writes and live updates on the primary.
 
