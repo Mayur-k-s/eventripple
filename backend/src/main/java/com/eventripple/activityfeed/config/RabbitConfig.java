@@ -30,6 +30,10 @@ public class RabbitConfig {
     public static final String DLX_EXCHANGE = "eventripple.events.dlx";
     public static final String DLQ_QUEUE = "eventripple.events.dlq";
     public static final String DLQ_ROUTING_KEY = "event.failed";
+    public static final String DLQ_PARKING_QUEUE = "eventripple.events.dlq.parking";
+    public static final String DLQ_PARKING_ROUTING_KEY = "event.parking";
+    public static final String DLQ_RETRY_QUEUE = "eventripple.events.dlq.retry";
+    public static final String DLQ_RETRY_ROUTING_KEY = "event.dlq.retry";
 
     @Bean
     public DirectExchange eventsExchange() {
@@ -37,8 +41,15 @@ public class RabbitConfig {
     }
 
     @Bean
-    public Queue eventsWorkQueue() {
-        return QueueBuilder.durable(EVENTS_WORK_QUEUE).build();
+    public Queue eventsWorkQueue(MessagingProperties properties) {
+        return QueueBuilder.durable(EVENTS_WORK_QUEUE)
+                .quorum()
+                .deliveryLimit(properties.getWorkDeliveryLimit())
+                .deadLetterExchange(DLX_EXCHANGE)
+                .deadLetterRoutingKey(DLQ_ROUTING_KEY)
+                .withArgument("x-dead-letter-strategy", "at-least-once")
+                .withArgument("x-overflow", "reject-publish")
+                .build();
     }
 
     @Bean
@@ -88,7 +99,10 @@ public class RabbitConfig {
 
     @Bean
     public Queue dlqQueue() {
-        return QueueBuilder.durable(DLQ_QUEUE).build();
+        return QueueBuilder.durable(DLQ_QUEUE)
+                .quorum()
+                .deliveryLimit(-1)
+                .build();
     }
 
     @Bean
@@ -96,11 +110,44 @@ public class RabbitConfig {
         return BindingBuilder.bind(dlqQueue).to(dlxExchange).with(DLQ_ROUTING_KEY);
     }
 
+    @Bean
+    public Queue dlqParkingQueue() {
+        return QueueBuilder.durable(DLQ_PARKING_QUEUE)
+                .quorum()
+                .deliveryLimit(-1)
+                .build();
+    }
+
+    @Bean
+    public Binding dlqParkingBinding(Queue dlqParkingQueue, DirectExchange dlxExchange) {
+        return BindingBuilder.bind(dlqParkingQueue).to(dlxExchange).with(DLQ_PARKING_ROUTING_KEY);
+    }
+
+    @Bean
+    public Queue dlqRetryQueue(MessagingProperties properties) {
+        return QueueBuilder.durable(DLQ_RETRY_QUEUE)
+                .quorum()
+                .withArgument("x-message-ttl", properties.getDlqRetryDelayMs())
+                .deadLetterExchange(DLX_EXCHANGE)
+                .deadLetterRoutingKey(DLQ_ROUTING_KEY)
+                .withArgument("x-dead-letter-strategy", "at-least-once")
+                .withArgument("x-overflow", "reject-publish")
+                .build();
+    }
+
+    @Bean
+    public Binding dlqRetryBinding(Queue dlqRetryQueue, DirectExchange dlxExchange) {
+        return BindingBuilder.bind(dlqRetryQueue).to(dlxExchange).with(DLQ_RETRY_ROUTING_KEY);
+    }
+
     private Queue buildRetryQueue(String name, long ttlMs) {
         return QueueBuilder.durable(name)
+                .quorum()
                 .withArgument("x-message-ttl", ttlMs)
-                .withArgument("x-dead-letter-exchange", EVENTS_EXCHANGE)
-                .withArgument("x-dead-letter-routing-key", EVENTS_ROUTING_KEY)
+                .deadLetterExchange(EVENTS_EXCHANGE)
+                .deadLetterRoutingKey(EVENTS_ROUTING_KEY)
+                .withArgument("x-dead-letter-strategy", "at-least-once")
+                .withArgument("x-overflow", "reject-publish")
                 .build();
     }
 

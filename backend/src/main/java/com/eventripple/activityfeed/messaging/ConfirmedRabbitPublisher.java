@@ -35,6 +35,17 @@ public class ConfirmedRabbitPublisher {
         return correlationData;
     }
 
+    public CorrelationData sendAsyncRaw(String exchange, String routingKey, byte[] body, String contentType) {
+        Message message = MessageBuilder
+                .withBody(body)
+                .setContentType(contentType != null ? contentType : MessageProperties.CONTENT_TYPE_TEXT_PLAIN)
+                .setDeliveryMode(MessageDeliveryMode.PERSISTENT)
+                .build();
+        CorrelationData correlationData = new CorrelationData(UUID.randomUUID().toString());
+        rabbitTemplate.send(exchange, routingKey, message, correlationData);
+        return correlationData;
+    }
+
     public boolean awaitConfirm(CorrelationData correlationData, long deadlineNanos) {
         long remainingNanos = deadlineNanos - System.nanoTime();
         if (remainingNanos <= 0) {
@@ -43,10 +54,20 @@ public class ConfirmedRabbitPublisher {
         try {
             CorrelationData.Confirm confirm = correlationData.getFuture()
                     .get(remainingNanos, TimeUnit.NANOSECONDS);
-            return confirm != null && confirm.isAck() && correlationData.getReturned() == null;
+            return confirm != null && confirm.ack() && correlationData.getReturned() == null;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             return false;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    public boolean publishRawAndConfirm(String exchange, String routingKey, byte[] body, String contentType) {
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(properties.getConfirmTimeoutMs());
+        try {
+            CorrelationData correlationData = sendAsyncRaw(exchange, routingKey, body, contentType);
+            return awaitConfirm(correlationData, deadlineNanos);
         } catch (Exception ex) {
             return false;
         }

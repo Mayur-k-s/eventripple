@@ -1,9 +1,11 @@
 package com.eventripple.activityfeed.notify;
 
 import com.eventripple.activityfeed.config.SlackProperties;
+import com.eventripple.activityfeed.observability.EventRippleMetrics;
 import com.eventripple.activityfeed.template.render.TemplateRenderer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -30,18 +32,21 @@ public class NotificationSender {
     private final SlackProperties properties;
     private final Clock clock;
     private final TransactionTemplate txTemplate;
+    private final EventRippleMetrics metrics;
 
     public NotificationSender(
             JdbcTemplate jdbcTemplate,
             FeedNotifier feedNotifier,
             SlackProperties properties,
             Clock clock,
-            PlatformTransactionManager transactionManager
+            PlatformTransactionManager transactionManager,
+            EventRippleMetrics metrics
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.feedNotifier = feedNotifier;
         this.properties = properties;
         this.clock = clock;
+        this.metrics = metrics;
         this.txTemplate = new TransactionTemplate(transactionManager);
         this.txTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -65,14 +70,17 @@ public class NotificationSender {
         }
 
         // Network call happens strictly outside any database transaction.
-        try {
-            feedNotifier.send(claimed.message());
-            markSent(claimed.id(), claimed.attempts() + 1);
-        } catch (Exception ex) {
-            Long retryAfterSeconds = ex instanceof NotificationSendException nse
-                    ? nse.getRetryAfterSeconds()
-                    : null;
-            markFailure(claimed.id(), claimed.attempts() + 1, sanitizeError(ex), retryAfterSeconds);
+        try (var ignored = MDC.putCloseable("eventId", Long.toString(claimed.eventId()))) {
+            try {
+                feedNotifier.send(claimed.message());
+                markSent(claimed.id(), claimed.attempts() + 1);
+            } catch (Exception ex) {
+                metrics.recordNotificationFailure();
+                Long retryAfterSeconds = ex instanceof NotificationSendException nse
+                        ? nse.getRetryAfterSeconds()
+                        : null;
+                markFailure(claimed.id(), claimed.attempts() + 1, sanitizeError(ex), retryAfterSeconds);
+            }
         }
         return true;
     }

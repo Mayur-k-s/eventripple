@@ -60,6 +60,7 @@ import static org.mockito.Mockito.reset;
                 "RABBITMQ_PASSWORD=service-connection",
                 "eventripple.messaging.relay-enabled=false",
                 "eventripple.notify.enabled=false",
+                "eventripple.maintenance.enabled=false",
                 "JWT_SECRET=test-jwt-secret-that-is-at-least-32-bytes-long!"
         }
 )

@@ -9,6 +9,7 @@ import com.eventripple.activityfeed.event.repository.ActivityEventRepository;
 import com.eventripple.activityfeed.event.repository.OutboxRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -86,25 +87,27 @@ public class EventIngestService {
                         normalizedData
                 );
 
-        try {
-            ActivityEvent saved = writeTx.execute(status -> {
-                ActivityEvent event = eventMapper.toEntity(
-                        request,
-                        externalId,
-                        occurredAt,
-                        canonicalDataJson,
-                        now
-                );
-                ActivityEvent persisted = activityEventRepository.saveAndFlush(event);
-                outboxRepository.saveAndFlush(new OutboxEntry(persisted.getId(), now));
-                return persisted;
-            });
-            return eventMapper.toAcceptedResponse(saved);
-        } catch (DataIntegrityViolationException ex) {
-            if (!isDuplicateSourceExternalId(ex)) {
-                throw ex;
+        try (var ignored = MDC.putCloseable("eventId", externalId)) {
+            try {
+                ActivityEvent saved = writeTx.execute(status -> {
+                    ActivityEvent event = eventMapper.toEntity(
+                            request,
+                            externalId,
+                            occurredAt,
+                            canonicalDataJson,
+                            now
+                    );
+                    ActivityEvent persisted = activityEventRepository.saveAndFlush(event);
+                    outboxRepository.saveAndFlush(new OutboxEntry(persisted.getId(), now));
+                    return persisted;
+                });
+                return eventMapper.toAcceptedResponse(saved);
+            } catch (DataIntegrityViolationException ex) {
+                if (!isDuplicateSourceExternalId(ex)) {
+                    throw ex;
+                }
+                return handleDuplicate(request, externalId, occurredAt, normalizedData);
             }
-            return handleDuplicate(request, externalId, occurredAt, normalizedData);
         }
     }
 

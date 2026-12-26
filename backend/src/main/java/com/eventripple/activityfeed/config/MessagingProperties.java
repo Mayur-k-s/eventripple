@@ -8,10 +8,16 @@ import java.util.List;
 public class MessagingProperties {
 
     private boolean relayEnabled = true;
+    private boolean dlqConsumerEnabled = true;
     private long relayIntervalMs = 1000;
     private int relayBatchSize = 100;
     private long confirmTimeoutMs = 5000;
     private int maxAttempts = 4;
+    private int workDeliveryLimit = 5;
+    private long dlqRetryDelayMs = 30000L;
+    private long sweeperIntervalMs = 60000L;
+    private long sweeperAgeMinutes = 5L;
+    private int sweeperBatchSize = 100;
     private List<Long> retryDelaysMs = List.of(5000L, 30000L, 120000L);
 
     public boolean isRelayEnabled() {
@@ -20,6 +26,54 @@ public class MessagingProperties {
 
     public void setRelayEnabled(boolean relayEnabled) {
         this.relayEnabled = relayEnabled;
+    }
+
+    public boolean isDlqConsumerEnabled() {
+        return dlqConsumerEnabled;
+    }
+
+    public void setDlqConsumerEnabled(boolean dlqConsumerEnabled) {
+        this.dlqConsumerEnabled = dlqConsumerEnabled;
+    }
+
+    public int getWorkDeliveryLimit() {
+        return workDeliveryLimit;
+    }
+
+    public void setWorkDeliveryLimit(int workDeliveryLimit) {
+        this.workDeliveryLimit = workDeliveryLimit;
+    }
+
+    public long getDlqRetryDelayMs() {
+        return dlqRetryDelayMs;
+    }
+
+    public void setDlqRetryDelayMs(long dlqRetryDelayMs) {
+        this.dlqRetryDelayMs = dlqRetryDelayMs;
+    }
+
+    public long getSweeperIntervalMs() {
+        return sweeperIntervalMs;
+    }
+
+    public void setSweeperIntervalMs(long sweeperIntervalMs) {
+        this.sweeperIntervalMs = sweeperIntervalMs;
+    }
+
+    public long getSweeperAgeMinutes() {
+        return sweeperAgeMinutes;
+    }
+
+    public void setSweeperAgeMinutes(long sweeperAgeMinutes) {
+        this.sweeperAgeMinutes = sweeperAgeMinutes;
+    }
+
+    public int getSweeperBatchSize() {
+        return sweeperBatchSize;
+    }
+
+    public void setSweeperBatchSize(int sweeperBatchSize) {
+        this.sweeperBatchSize = sweeperBatchSize;
     }
 
     public long getRelayIntervalMs() {

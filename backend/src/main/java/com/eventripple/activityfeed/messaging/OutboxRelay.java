@@ -4,6 +4,7 @@ import com.eventripple.activityfeed.config.MessagingProperties;
 import com.eventripple.activityfeed.config.RabbitConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -80,7 +81,7 @@ public class OutboxRelay {
 
             List<PendingConfirm> pending = new ArrayList<>(rows.size());
             for (OutboxRow row : rows) {
-                try {
+                try (var ignored = MDC.putCloseable("eventId", Long.toString(row.eventId()))) {
                     CorrelationData correlation = publisher.sendAsync(
                             RabbitConfig.EVENTS_EXCHANGE,
                             RabbitConfig.EVENTS_ROUTING_KEY,

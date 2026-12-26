@@ -53,7 +53,9 @@ import static org.mockito.Mockito.reset;
                 "RABBITMQ_USER=service-connection",
                 "RABBITMQ_PASSWORD=service-connection",
                 "eventripple.messaging.relay-enabled=false",
+                "eventripple.messaging.dlq-consumer-enabled=false",
                 "eventripple.notify.enabled=false",
+                "eventripple.maintenance.enabled=false",
                 "eventripple.messaging.relay-interval-ms=60000",
                 "eventripple.messaging.retry-delays-ms[0]=100",
                 "eventripple.messaging.retry-delays-ms[1]=150",
@@ -102,6 +104,9 @@ class MessagingIntegrationTest {
         jdbcTemplate.update("DELETE FROM activity_event");
         while (rabbitTemplate.receive(RabbitConfig.DLQ_QUEUE) != null) {
             // Drain DLQ between tests.
+        }
+        while (rabbitTemplate.receive(RabbitConfig.DLQ_PARKING_QUEUE) != null) {
+            // Drain DLQ parking between tests.
         }
     }
 

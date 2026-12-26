@@ -34,14 +34,27 @@ spring:
 eventripple:
   messaging:
     relay-enabled: true
+    dlq-consumer-enabled: true
     relay-interval-ms: 1000
     relay-batch-size: 100
     confirm-timeout-ms: 5000
     max-attempts: 4
+    work-delivery-limit: 5
+    dlq-retry-delay-ms: 30000
+    sweeper-interval-ms: 60000
+    sweeper-age-minutes: 5
+    sweeper-batch-size: 100
     retry-delays-ms:
       - 5000
       - 30000
       - 120000
+  maintenance:
+    enabled: true
+    partition-interval-ms: 86400000
+    partition-months-ahead: 3
+    outbox-cleanup-interval-ms: 3600000
+    outbox-retention-days: 7
+    outbox-cleanup-batch-size: 1000
   notify:
     enabled: true
     mode: mock
@@ -63,7 +76,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,metrics
   endpoint:
     health:
       show-details: never
@@ -72,6 +85,10 @@ management:
       group:
         readiness:
           include: readinessState,db
+
+logging:
+  pattern:
+    level: "%5p [eventId=%X{eventId:-}]"
 
 springdoc:
   api-docs:

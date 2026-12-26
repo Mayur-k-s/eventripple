@@ -3,6 +3,7 @@ package com.eventripple.activityfeed.notify;
 import com.eventripple.activityfeed.TestJwtHelper;
 import com.eventripple.activityfeed.config.SlackProperties;
 import com.eventripple.activityfeed.messaging.EventRenderService;
+import com.eventripple.activityfeed.observability.EventRippleMetrics;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import jakarta.persistence.EntityManagerFactory;
@@ -67,6 +68,7 @@ import static org.assertj.core.api.Assertions.assertThat;
                 "RABBITMQ_PASSWORD=service-connection",
                 "eventripple.messaging.relay-enabled=false",
                 "eventripple.notify.enabled=false",
+                "eventripple.maintenance.enabled=false",
                 "spring.jpa.properties.hibernate.generate_statistics=true",
                 "JWT_SECRET=test-jwt-secret-that-is-at-least-32-bytes-long!"
         }
@@ -101,6 +103,9 @@ class SlackNotificationIntegrationTest {
 
     @Autowired
     private EntityManagerFactory entityManagerFactory;
+
+    @Autowired
+    private EventRippleMetrics metrics;
 
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
@@ -226,7 +231,8 @@ class SlackNotificationIntegrationTest {
                 msg -> txActiveDuringSend.set(TransactionSynchronizationManager.isActualTransactionActive()),
                 props,
                 clock,
-                transactionManager
+                transactionManager,
+                metrics
         );
 
         long e1 = insertEvent("crm", "evt-tx-check", "deal.won", "Won");
@@ -283,7 +289,7 @@ class SlackNotificationIntegrationTest {
         props.setBaseBackoffSeconds(baseBackoffSeconds);
         props.setLeaseSeconds(30);
         SlackWebhookNotifier notifier = new SlackWebhookNotifier(props, clock);
-        return new NotificationSender(jdbcTemplate, notifier, props, clock, transactionManager);
+        return new NotificationSender(jdbcTemplate, notifier, props, clock, transactionManager, metrics);
     }
 
     private long insertEvent(String source, String externalId, String type, String subject) {

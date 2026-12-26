@@ -1,9 +1,11 @@
 package com.eventripple.activityfeed.messaging;
 
 import com.eventripple.activityfeed.config.RabbitConfig;
+import com.eventripple.activityfeed.observability.EventRippleMetrics;
 import com.rabbitmq.client.Channel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
@@ -19,15 +21,18 @@ public class EventConsumer {
     private final EventRenderService eventRenderService;
     private final EventAttemptService eventAttemptService;
     private final ConfirmedRabbitPublisher publisher;
+    private final EventRippleMetrics metrics;
 
     public EventConsumer(
             EventRenderService eventRenderService,
             EventAttemptService eventAttemptService,
-            ConfirmedRabbitPublisher publisher
+            ConfirmedRabbitPublisher publisher,
+            EventRippleMetrics metrics
     ) {
         this.eventRenderService = eventRenderService;
         this.eventAttemptService = eventAttemptService;
         this.publisher = publisher;
+        this.metrics = metrics;
     }
 
     @RabbitListener(queues = RabbitConfig.EVENTS_WORK_QUEUE)
@@ -44,11 +49,14 @@ public class EventConsumer {
             return;
         }
 
-        try {
-            eventRenderService.process(eventId);
-            channel.basicAck(deliveryTag, false);
-        } catch (Exception ex) {
-            handleFailure(eventId, deliveryTag, channel, ex);
+        try (var ignored = MDC.putCloseable("eventId", Long.toString(eventId))) {
+            try {
+                eventRenderService.process(eventId);
+                channel.basicAck(deliveryTag, false);
+            } catch (Exception ex) {
+                metrics.recordProcessingFailure();
+                handleFailure(eventId, deliveryTag, channel, ex);
+            }
         }
     }
 

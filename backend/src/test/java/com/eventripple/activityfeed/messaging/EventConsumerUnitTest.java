@@ -1,6 +1,7 @@
 package com.eventripple.activityfeed.messaging;
 
 import com.eventripple.activityfeed.config.RabbitConfig;
+import com.eventripple.activityfeed.observability.EventRippleMetrics;
 import com.rabbitmq.client.Channel;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.Message;
@@ -26,7 +27,7 @@ class EventConsumerUnitTest {
         ConfirmedRabbitPublisher publisher = mock(ConfirmedRabbitPublisher.class);
         Channel channel = mock(Channel.class);
 
-        EventConsumer consumer = new EventConsumer(renderService, attemptService, publisher);
+        EventConsumer consumer = new EventConsumer(renderService, attemptService, publisher, mock(EventRippleMetrics.class));
 
         doThrow(new RuntimeException("DB down")).when(renderService).process(42L);
         when(attemptService.recordFailure(eq(42L), any())).thenThrow(new RuntimeException("DB still down"));
@@ -51,7 +52,7 @@ class EventConsumerUnitTest {
         ConfirmedRabbitPublisher publisher = mock(ConfirmedRabbitPublisher.class);
         Channel channel = mock(Channel.class);
 
-        EventConsumer consumer = new EventConsumer(renderService, attemptService, publisher);
+        EventConsumer consumer = new EventConsumer(renderService, attemptService, publisher, mock(EventRippleMetrics.class));
 
         doThrow(new RuntimeException("boom")).when(renderService).process(99L);
         when(attemptService.recordFailure(eq(99L), any()))
