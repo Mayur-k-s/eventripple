@@ -100,9 +100,11 @@ sequenceDiagram
 | MySQL 8.4 LTS, Flyway | Required by you; versioned schema | Partitioning limits keys and foreign keys |
 | RabbitMQ + outbox | Per-message retry and dead-lettering; publisher-subscriber | An extra container and a relay to write |
 | React, TypeScript, Vite, TanStack Query and Virtual | Caching, cursor paging, smooth long lists | Learning curve |
-| Polling every 3 s | Works with any number of instances, easy to test | Some empty requests |
+| Polling every 3 s *(superseded — planned change)* | Replaced by SSE + fanout (planned); polling `GET /api/feed/updates` remains as reconnect/fallback | Extra empty requests when idle |
+| SSE with RabbitMQ fanout *(planned)* | One-way live push across multiple instances without Redis | Fetch-based SSE client (JWT), 25 s heartbeat, proxy buffering off |
+| Quorum queues *(planned)* | Safer replicated queues, delivery limit, at-least-once dead-lettering | Existing classic queues must be deleted and redeclared |
 
-**Not used, and why.** *Kafka*: its strengths are very high throughput and replaying a log for many consumer groups, neither needed at 100 per second; per-message retry and dead-lettering take more work. *Job table instead of RabbitMQ*: the closest alternative and simpler; a good trade-off to discuss at the review. *Redis*: the feed query is indexed and templates are a single-key lookup. *Microservices, sharding, Elasticsearch*: no load or feature that needs them. *SSE or WebSockets*: with several instances every one must hear every new item; polling avoids that.
+**Not used, and why.** *Kafka*: its strengths are very high throughput and replaying a log for many consumer groups, neither needed at 100 per second; per-message retry and dead-lettering take more work. *Job table instead of RabbitMQ*: the closest alternative and simpler; a good trade-off to discuss at the review. *Redis*: the feed query is indexed, templates are a single-key lookup, and RabbitMQ already handles the live fanout. *Microservices, sharding, Elasticsearch*: no load or feature that needs them. *WebSockets*: updates are one-way; filters and test events are ordinary REST calls.
 
 ## 4. Data model
 
@@ -149,6 +151,9 @@ erDiagram
 | feed\_template | id, event\_type, template, icon, notable, version, updated\_at | UNIQUE event\_type; version for optimistic locking |
 | notification\_delivery | id, event\_id, message, status (PENDING, SENT, FAILED), attempts, next\_attempt\_at, last\_error, sent\_at | UNIQUE event\_id, one post per event; (status, next\_attempt\_at) to claim due rows |
 | feed\_facet | kind, value, label | PK (kind, value); fills filter dropdowns (with optional display label, e.g. actor name) without SELECT DISTINCT over 10 lakh rows |
+| failed\_event *(planned, new migration)* | id, event\_id (nullable FK → activity\_event.id), source (nullable), external\_id (nullable), payload TEXT, reason VARCHAR(1000), status (FAILED, REPLAYED), failed\_at DATETIME(3), replayed\_at DATETIME(3) NULL | PK id; INDEX (status, failed\_at); stores DLQ entries for listing and replay, including broken/malformed messages with `event_id = NULL` and raw `payload` text |
+
+**How `failed_event` relates to `activity_event.status = FAILED` *(planned)*.** When a valid `activity_event` exhausts 4 processing attempts, `activity_event.status` is set to `FAILED` (with sanitized `failure_reason`, no payload) **and** a `failed_event` row is recorded referencing `event_id` (plus `source`, `external_id`, `reason`). When a broken or unparseable message reaches the DLQ with no matching `activity_event` row, it is stored in `failed_event` with `event_id = NULL` and raw `payload` text (using `TEXT` so malformed input never fails JSON parsing). Replaying a row resets the linked `activity_event` to `RECEIVED` / `attempts = 0` (when `event_id` is non-null) or republishes `payload` to `eventripple.events.work`, waits for publisher confirm, and marks `failed_event.status = REPLAYED`; if it fails again, it returns to `FAILED`.
 
 **Collation.** `source`, `external_id`, `actor_id`, `type`, `event_type` and `feed_facet.value` use `utf8mb4_0900_bin` (case-sensitive) consistently across tables.
 
@@ -180,7 +185,10 @@ At 10 lakh rows the indexes give the speed, not the partitions. Partitions help 
 | GET /api/events/{id} | none | 200 event, status, failure reason | 401, 404 |
 | GET /api/feed | type, source, actor, actorId, from, to, cursor, limit (50, max 100) | 200 {items, nextCursor, watermark} | 400, 401 |
 | GET /api/feed/updates | since, same filters | 200 {items, watermark, hasMore} | 400, 401 |
+| GET /api/feed/stream *(planned)* | none | 200, text/event-stream (25 s heartbeat, no proxy buffering) | 401 |
 | GET /api/feed/facets | none | 200 {types, sources, actors} (actors include optional `label` from `feed_facet.label`) | 401 |
+| GET /api/failed-events *(planned)* | page, size | 200 page | 401 |
+| POST /api/failed-events/{id}/replay *(planned, admin only)* | none | 202 | 401, 403, 404, 503 |
 | GET /api/feed-templates | page, size | 200 page | 401 |
 | POST /api/feed-templates | eventType, template, icon, notable | 201 template | 400, 401, 403, 409 duplicate type |
 | GET /api/feed-templates/{id} | none | 200 template | 401, 404 |
@@ -188,7 +196,7 @@ At 10 lakh rows the indexes give the speed, not the partitions. Partitions help 
 | DELETE /api/feed-templates/{id} | none | 204 | 401, 403, 404 |
 | POST /api/feed-templates/{id}/preview | sample event | 200 {text, icon, notable} | 400, 401, 404 |
 
-Extras add GET /api/events?status=FAILED, POST /api/events/{id}/retry and GET /api/notifications.
+Extras add GET /api/notifications.
 
 ## 6. How the hard parts work
 
@@ -202,7 +210,8 @@ Extras add GET /api/events?status=FAILED, POST /api/events/{id}/retry and GET /a
 
 - The relay claims unpublished rows with FOR UPDATE SKIP LOCKED, so two instances do not take the same rows, and marks them published only after RabbitMQ confirms.
 - Queues are durable, messages persistent. The worker allows 4 total attempts, using durable TTL retry queues for delays of 5s, 30s, and 2m (no in-memory retry and no instant requeue except when retry/DLQ publish is unconfirmed). After the 4th failure it marks the event FAILED with a sanitized reason (no payload) and dead-letters the message.
-- A sweeper re-queues events still RECEIVED after 5 minutes.
+- **Quorum queues and safe dead-lettering *(planned)*.** Migrate `eventripple.events.work`, `eventripple.events.retry.{1,2,3}`, and `eventripple.events.dlq` to durable **quorum** queues, add `x-delivery-limit: 5` on `eventripple.events.work` so poison messages that crash consumers are dead-lettered, and configure at-least-once dead-lettering (`x-dead-letter-strategy: at-least-once` with `x-overflow: reject-publish`) on the retry queues. *Operational note:* RabbitMQ cannot convert classic queues to quorum queues in place — existing classic queues must be drained, deleted, and redeclared.
+- A sweeper *(planned)* re-queues events still RECEIVED after 5 minutes.
 
 ### Slack
 
@@ -214,7 +223,9 @@ Extras add GET /api/events?status=FAILED, POST /api/events/{id}/retry and GET /a
 
 History uses a keyset cursor on (occurred\_at, id). New arrivals cannot shift or repeat rows.
 
-Live updates use arrival order (id), because a late event has an old occurred\_at. Ids can commit out of order, so the returned watermark is the highest id among rows older than 5 seconds. The client asks again from there and removes repeats by id. This holds only while the feed transaction is shorter than 5 seconds, so it has a 3 second timeout.
+**SSE live updates *(planned)*.** After the feed transaction commits, the worker publishes the new item notification to a **RabbitMQ fanout exchange** so every API instance pushes it over `GET /api/feed/stream`. Because browser `EventSource` cannot attach an `Authorization` header, the UI uses a **fetch-based SSE client** with the JWT header. The server sends a **25 s heartbeat**, and Nginx disables proxy buffering (`proxy_buffering off` / `X-Accel-Buffering: no`) so events flush immediately.
+
+**Reconnect and polling fallback.** On reconnect (or when SSE is unavailable), the client calls `GET /api/feed/updates` using arrival order (`id`). Ids can commit out of order, so the returned watermark is the highest id among rows older than 5 seconds (with a 3 second feed transaction timeout). Clients deduplicate by `id` and ignore items they already have.
 
 At the top of the page, new items slot into their time position. When scrolled down, a “N new events” banner appears instead.
 
@@ -243,7 +254,7 @@ LIMIT 51;
 - Build the WHERE clause from the filters actually given, with NamedParameterJdbcTemplate. The common `(:type IS NULL OR type = :type)` trick spoils index use.
 - Fetch limit + 1 rows to know whether there is more. No total count.
 - Check combined filters with EXPLAIN ANALYZE. Add (source, type, occurred\_at, id) only if it shows a need.
-- Other native queries: outbox and delivery claiming with SKIP LOCKED, the facet INSERT IGNORE, and the analytics rollup.
+- Other native queries: outbox and delivery claiming with SKIP LOCKED, the facet upsert (`INSERT INTO feed_facet ... ON DUPLICATE KEY UPDATE label = COALESCE(VALUES(label), label)`), and the analytics rollup.
 
 **N+1.** The feed reads one table into a projection, so it cannot occur there. It can occur in the delivery log, where each delivery loads its event lazily. Fix it with @EntityGraph or a join fetch, and write a test that fails if the query count grows with page size. Keep spring.jpa.open-in-view=false.
 
@@ -255,13 +266,14 @@ LIMIT 51;
 
 ```text
 com.eventripple.activityfeed
-  config/      security, rabbit, openapi, clock
+  config/      rabbit, clock, jackson, messaging properties, scheduling (security, openapi planned)
   event/       controller, service, repository, dto, mapper, entity
-  feed/        controller, service, repository, dto
-  template/    controller, service, repository, dto, mapper, entity, render/
-  notify/      FeedNotifier, SlackNotifier, MockNotifier, delivery
-  messaging/   outbox relay, consumer, dead-letter handling
-  common/      errors, pagination
+  feed/        controller, service, repository, dto  (planned)
+  template/    entity, repository, render/ (controller, service, dto, mapper planned)
+  notify/      FeedNotifier, SlackNotifier, MockNotifier, delivery  (planned)
+  realtime/    SSE stream controller, fanout listener, heartbeat  (planned)
+  messaging/   outbox relay, consumer, render/attempt services (DLQ/replay service planned)
+  common/      errors, max body size filter (pagination planned)
 ```
 
 | Principle or pattern | Where it shows |
@@ -272,7 +284,7 @@ com.eventripple.activityfeed
 | Dependency inversion | Services depend on FeedNotifier and EventPublisher, not on Slack or RabbitMQ |
 | Publisher-subscriber | Event accepted, then worker consumes |
 | Observer | Feed item created, then notification and facet listeners react in the same transaction |
-| DTO | Entities never leave the service layer; MapStruct maps them |
+| DTO | Entities never leave the service layer; hand-written mappers (e.g. `EventMapper`) convert them |
 
 ## 9. Security
 
@@ -373,19 +385,23 @@ Keyboard use, a visible navy focus ring, labelled inputs and politely announced 
 
 ### Edge cases that must have a test
 
-- The same event sent 10 times at once gives one feed item.
+- The same event sent 20 times at once gives one feed item (implemented in `EventIngestIntegrationTest`).
 - Missing id; missing actor; null or nested data; unknown type; very long text; emoji.
-- Bad type format, bad date, future date, body over 64 KB, bad cursor, from after to.
+- Bad type format, bad date, future date, body over 64 KB (fixed and chunked), bad cursor, from after to.
 - Two events with the same occurred\_at across a page boundary.
 - A late event arriving while someone scrolls.
-- Worker stopped mid-job; RabbitMQ down during POST (still 202, processed later).
+- Worker stopped mid-job; RabbitMQ down during outbox relay (row stays unpublished, processed later — currently tested via spy; stopped-broker test planned).
 - Slack returns 500, 429 or times out; retries end in FAILED.
 - Template edited or deleted while events are queued; two admins save at once.
 - Missing, expired or wrongly signed token; a service posting as another source.
 
 ## 12. Seed data, deployment and scaling
 
-**Seed.** A script in the repository loads 10 lakh events and feed items across 90 days, at least three sources, with uneven types and actors, using multi-row inserts in chunks. It writes no outbox or delivery rows. A separate emitter sends a steady live stream from billing, crm and support.
+**Seed.** A script in the repository loads 10 lakh events and feed items across 90 days, at least three sources, with uneven types and actors, using multi-row inserts in chunks. It writes no outbox or delivery rows.
+
+**Three sample apps *(planned)*.** One small codebase run three times with different configuration (`billing`, `crm`, `support`). Each instance has React, Spring Boot, and its own transactional outbox, sharing one local MySQL server with a separate schema and database user per app, sending events to `POST /api/events` with a service JWT.
+
+**Observability *(planned)*.** Include the sender `event_id` / `external_id` in MDC on every log line so one event can be traced across API, relay, worker, and Slack sender. Export metrics for queue depth, DLQ count, outbox backlog, oldest unpublished age, processing failures, and Slack failures; alert when the DLQ is non-empty or backlog keeps growing.
 
 **Local.** docker-compose starts mysql, rabbitmq, a webhook mock, two app instances and nginx. Jenkins and SonarQube sit in a separate compose profile.
 
@@ -395,19 +411,32 @@ Keyboard use, a visible navy focus ring, labelled inputs and politely announced 
 
 **Scaling, in the order you would do it:** more API instances; separate worker containers; more consumers; a bigger database; a read replica for history; archive old partitions; only then consider Kafka or sharding.
 
-## 13. Build plan and open questions
+## 13. Design changes (26 Dec 2026)
 
-| Date | Goal | Done when |
+| Change | Before | After | Why | What it improves | What it costs | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| Live updates | 3 s polling only | SSE over RabbitMQ fanout published after commit; fetch client with JWT, 25 s heartbeat, no proxy buffering; `GET /api/feed/updates` on reconnect & fallback; client dedupes by `id` | Push new lines immediately across multiple instances | Lower latency and fewer idle requests | Extra fanout exchange, SSE connection handling, proxy buffering config | Planned |
+| Sample producers | Simple emitter script | Three sample apps (`billing`, `crm`, `support`) from one small codebase run 3 times, each with React, Spring Boot, own MySQL schema & outbox | Demonstrate real cross-service outbox flow end to end | Stronger review demo matching production setup | Extra build, Compose, and maintenance effort | Planned |
+| Dead-letter visibility & replay | Optional `activity_event?status=FAILED` retry only | `failed_event` table (new MySQL migration) with `GET /api/failed-events` and admin-only `POST /api/failed-events/{id}/replay`; stores broken messages with `event_id = NULL` and raw `payload TEXT` | Queues are hard to search and replay; malformed messages have no `activity_event` row | Searchable failure history and one-click replay | New migration, table, and replay state handling | Planned |
+| Observability | Health/readiness endpoints only | Sender `event_id` in every log line (MDC) + queue, DLQ, outbox backlog, and failure metrics | Trace one event end to end and spot stuck pipelines | Faster debugging and operational readiness | Small logging filter and Micrometer wiring | Planned |
+| RabbitMQ queue durability | Classic durable queues | Durable quorum queues, `x-delivery-limit: 5` on work queue, at-least-once dead-lettering (`reject-publish` overflow) on retry queues | Better replication safety and poison-message protection | Higher reliability under broker/worker faults | Existing classic queues must be deleted and redeclared | Planned |
+| Doc/code alignment | Mentioned MapStruct, `INSERT IGNORE` for facets, 10 parallel requests, unbuilt packages | Hand-written mappers (`EventMapper`), `ON DUPLICATE KEY UPDATE`, 20 parallel requests, accurate package status | Keep design doc truthful to the codebase | No misleading claims at review | Minor doc upkeep | Done |
+
+## 14. Build plan and open questions
+
+**Completed (Steps 1–4, `39/39` tests passing):** project setup, MySQL `V1`–`V7` schema (with monthly partitions, `actor_id`, `feed_facet`, `utf8mb4_0900_bin`), `POST /api/events` & `/test` (with dedup hashing, `BigDecimal`, 64 KB filter), `OutboxRelay` (`SKIP LOCKED`, shared 5 s confirm deadline), `EventConsumer` (4 attempts, 5 s/30 s/2 m TTL retry queues, DLQ), `TemplateRenderer`, and DB-only `/actuator/health/readiness`.
+
+**Remaining build order** *(required features first, then SSE, sample apps, replay)*:
+
+| Order / Date | Goal | Done when |
 | --- | --- | --- |
-| Sat 26 Dec | Project setup, schema, security, compose | App starts from a fresh clone |
-| Sun 27 | Ingest, outbox, worker, rendering | An event becomes a feed row |
-| Mon 28 | Feed, updates, templates, Slack | Every API works with integration tests |
-| Tue 29 | Dashboard and rule editor | Live feed with banner |
-| Wed 30 | Emit, history, states, phone layout | Four screens complete |
-| Thu 31 | Seed 10 lakh, EXPLAIN, k6 | Targets checked and recorded |
-| Fri 1 Jan | Close coverage, PIT, Sonar, E2E | All gates green |
-| Sat 2 | Jenkins, deployment plan, README | Fresh-clone run works |
-| Sun 3 | Rehearse the review; extras only if everything is green | You can explain every file |
+| 1 · Sun 27 Dec | Required backend: template CRUD + preview (`version` optimistic lock), feed API (`/api/feed`, `/updates`, `/facets`), Slack (`FeedNotifier`, `notification_delivery` loop), JWT security | Every required API works with integration tests |
+| 2 · Mon 28 Dec | Required UI: 4 screens (dashboard, rule editor, emit event, history), states, phone layout | All 4 screens work end to end |
+| 3 · Tue 29 Dec | Required quality & ops: observability (MDC `event_id`, metrics), quorum queues (delete & redeclare classic queues), 10 lakh seed script, `EXPLAIN ANALYZE`, k6, JaCoCo 80%, PIT 60%, Playwright E2E, Compose (2 instances + Nginx), Jenkinsfile, README | All required gates green |
+| 4 · Wed 30 Dec | **SSE** (RabbitMQ fanout after commit, fetch client with JWT, 25 s heartbeat, no proxy buffering, reconnect via `/api/feed/updates`) | Live push works across 2 instances with polling fallback |
+| 5 · Thu 31 Dec | **Three sample apps** (`billing`, `crm`, `support` — one codebase run 3 times, each with own MySQL schema & outbox) | All 3 apps produce events into EventRipple |
+| 6 · Fri 1 Jan | **`failed_event` table & replay** (new migration, DLQ ingestion, `GET /api/failed-events`, `POST /api/failed-events/{id}/replay`) | Broken & failed events list and replay cleanly |
+| 7 · Sat 2 – Sun 3 Jan | Buffer, fresh-clone test, review rehearsal | Ready for Mon 4 Jan review |
 
 Write tests with each feature, commit in small steps, and note AI mistakes in AI\_LOG.md as they happen.
 
