@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 import java.time.Instant;
 
@@ -29,6 +30,7 @@ public class FeedTemplate {
     @Column(name = "notable", nullable = false)
     private boolean notable;
 
+    @Version
     @Column(name = "version", nullable = false)
     private long version;
 
@@ -36,6 +38,22 @@ public class FeedTemplate {
     private Instant updatedAt;
 
     protected FeedTemplate() {
+    }
+
+    public FeedTemplate(String eventType, String template, String icon, boolean notable, Instant updatedAt) {
+        this.eventType = eventType;
+        this.template = template;
+        this.icon = icon;
+        this.notable = notable;
+        this.updatedAt = updatedAt;
+    }
+
+    public void update(String eventType, String template, String icon, boolean notable, Instant updatedAt) {
+        this.eventType = eventType;
+        this.template = template;
+        this.icon = icon;
+        this.notable = notable;
+        this.updatedAt = updatedAt;
     }
 
     public Long getId() {

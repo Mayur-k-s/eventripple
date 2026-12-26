@@ -42,6 +42,16 @@ eventripple:
       - 5000
       - 30000
       - 120000
+  notify:
+    enabled: true
+    mode: mock
+    webhook-url: ${SLACK_WEBHOOK_URL:}
+    poll-interval-ms: 1000
+    max-attempts: 5
+    connect-timeout-ms: 2000
+    read-timeout-ms: 5000
+    lease-seconds: 30
+    base-backoff-seconds: 5
 
 server:
   port: ${SERVER_PORT:8080}

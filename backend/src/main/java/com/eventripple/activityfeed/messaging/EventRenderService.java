@@ -3,6 +3,7 @@ package com.eventripple.activityfeed.messaging;
 import com.eventripple.activityfeed.event.entity.ActivityEvent;
 import com.eventripple.activityfeed.event.entity.EventStatus;
 import com.eventripple.activityfeed.event.repository.ActivityEventRepository;
+import com.eventripple.activityfeed.notify.SlackTextEscaper;
 import com.eventripple.activityfeed.template.entity.FeedTemplate;
 import com.eventripple.activityfeed.template.render.RenderedFeed;
 import com.eventripple.activityfeed.template.render.TemplateRenderer;
@@ -41,7 +42,7 @@ public class EventRenderService {
         this.clock = clock;
     }
 
-    @Transactional
+    @Transactional(timeout = 3)
     public void process(long eventId) {
         ActivityEvent event = activityEventRepository.findByIdForUpdate(eventId)
                 .orElse(null);
@@ -82,6 +83,21 @@ public class EventRenderService {
         );
 
         upsertFacets(event);
+        if (rendered.notable()) {
+            String escaped = TemplateRenderer.truncate(
+                    SlackTextEscaper.escape(rendered.text()),
+                    TemplateRenderer.MAX_RENDERED_LENGTH
+            );
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO notification_delivery (event_id, message, status, attempts, next_attempt_at)
+                    VALUES (?, ?, 'PENDING', 0, ?)
+                    """,
+                    event.getId(),
+                    escaped,
+                    createdAtUtc
+            );
+        }
         event.markProcessed();
     }
 

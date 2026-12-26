@@ -53,6 +53,7 @@ import static org.mockito.Mockito.reset;
                 "RABBITMQ_USER=service-connection",
                 "RABBITMQ_PASSWORD=service-connection",
                 "eventripple.messaging.relay-enabled=false",
+                "eventripple.notify.enabled=false",
                 "eventripple.messaging.relay-interval-ms=60000",
                 "eventripple.messaging.retry-delays-ms[0]=100",
                 "eventripple.messaging.retry-delays-ms[1]=150",
