@@ -45,11 +45,12 @@ public class SlackWebhookNotifier implements FeedNotifier {
     @Override
     public void send(String message) {
         ResponseEntity<Void> response;
+        String escapedMessage = SlackTextEscaper.escape(message);
         try {
             response = restClient.post()
                     .uri(webhookUrl)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of("text", message))
+                    .body(Map.of("text", escapedMessage))
                     .retrieve()
                     .onStatus(status -> true, (req, res) -> {
                         // Inspect status code below without throwing RestClientResponseException containing body/URL.

@@ -1,5 +1,6 @@
 package com.eventripple.activityfeed.event;
 
+import com.eventripple.activityfeed.TestJwtHelper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,7 +59,8 @@ import static org.mockito.Mockito.reset;
                 "RABBITMQ_USER=service-connection",
                 "RABBITMQ_PASSWORD=service-connection",
                 "eventripple.messaging.relay-enabled=false",
-                "eventripple.notify.enabled=false"
+                "eventripple.notify.enabled=false",
+                "JWT_SECRET=test-jwt-secret-that-is-at-least-32-bytes-long!"
         }
 )
 @Testcontainers
@@ -189,6 +191,7 @@ class EventIngestIntegrationTest {
         try (HttpClient client = HttpClient.newHttpClient()) {
             HttpRequest wrongType = HttpRequest.newBuilder()
                     .uri(URI.create(url("/api/events")))
+                    .header("Authorization", "Bearer " + TestJwtHelper.adminToken())
                     .header("Content-Type", "text/plain")
                     .POST(HttpRequest.BodyPublishers.ofString("hello"))
                     .build();
@@ -199,6 +202,7 @@ class EventIngestIntegrationTest {
             // Wrong method -> 405
             HttpRequest wrongMethod = HttpRequest.newBuilder()
                     .uri(URI.create(url("/api/events")))
+                    .header("Authorization", "Bearer " + TestJwtHelper.adminToken())
                     .GET()
                     .build();
             HttpResponse<String> res405 = client.send(wrongMethod, HttpResponse.BodyHandlers.ofString());
@@ -208,6 +212,7 @@ class EventIngestIntegrationTest {
             // Unknown path -> 404
             HttpRequest unknownPath = HttpRequest.newBuilder()
                     .uri(URI.create(url("/api/does-not-exist")))
+                    .header("Authorization", "Bearer " + TestJwtHelper.adminToken())
                     .GET()
                     .build();
             HttpResponse<String> res404 = client.send(unknownPath, HttpResponse.BodyHandlers.ofString());
@@ -232,6 +237,7 @@ class EventIngestIntegrationTest {
         conn.setRequestMethod("POST");
         conn.setDoOutput(true);
         conn.setChunkedStreamingMode(1024);
+        conn.setRequestProperty("Authorization", "Bearer " + TestJwtHelper.adminToken());
         conn.setRequestProperty("Content-Type", "application/json");
         try (OutputStream os = conn.getOutputStream()) {
             os.write(bytes);
@@ -268,6 +274,7 @@ class EventIngestIntegrationTest {
                     go.await();
                     HttpRequest request = HttpRequest.newBuilder()
                             .uri(URI.create(url("/api/events")))
+                            .header("Authorization", "Bearer " + TestJwtHelper.adminToken())
                             .header("Content-Type", "application/json")
                             .POST(HttpRequest.BodyPublishers.ofString(body))
                             .build();
@@ -350,6 +357,7 @@ class EventIngestIntegrationTest {
         try (HttpClient client = HttpClient.newHttpClient()) {
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(url(path)))
+                    .header("Authorization", "Bearer " + TestJwtHelper.adminToken())
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(body))
                     .build();

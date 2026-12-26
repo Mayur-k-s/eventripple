@@ -50,10 +50,24 @@ npx --yes prisma@7.10.0 studio --url "$DB_URL" --port "${DB_VIEWER_PORT:-5556}"
 
 Never run `prisma migrate` or `prisma db push`; Flyway owns the schema.
 
+## Authentication tokens (dev)
+
+All `/api/**` endpoints require an HS256 Bearer JWT signed with `JWT_SECRET` (at least 32 bytes, set in `.env` with no default). Only `/actuator/health/**` (and Swagger UI in `dev` only, with an **Authorize** button) are open without a token.
+
+Generate local tokens for `admin`, `user`, `billing`, `crm`, and `support` (default expiry 24h; override with `JWT_TTL_SECONDS`):
+
+```bash
+set -a; source .env; set +a
+node scripts/mint-dev-token.mjs           # prints all 5 tokens
+ADMIN_TOKEN=$(node scripts/mint-dev-token.mjs admin)
+BILLING_TOKEN=$(node scripts/mint-dev-token.mjs billing)
+```
+
 ## Send a test event
 
 ```bash
 curl -i -X POST "http://localhost:${SERVER_PORT}/api/events" \
+  -H "Authorization: Bearer ${BILLING_TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{
     "id": "evt-demo-1",

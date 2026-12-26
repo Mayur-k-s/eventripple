@@ -1,5 +1,6 @@
 package com.eventripple.activityfeed.notify;
 
+import com.eventripple.activityfeed.TestJwtHelper;
 import com.eventripple.activityfeed.config.SlackProperties;
 import com.eventripple.activityfeed.messaging.EventRenderService;
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -66,7 +67,8 @@ import static org.assertj.core.api.Assertions.assertThat;
                 "RABBITMQ_PASSWORD=service-connection",
                 "eventripple.messaging.relay-enabled=false",
                 "eventripple.notify.enabled=false",
-                "spring.jpa.properties.hibernate.generate_statistics=true"
+                "spring.jpa.properties.hibernate.generate_statistics=true",
+                "JWT_SECRET=test-jwt-secret-that-is-at-least-32-bytes-long!"
         }
 )
 @Testcontainers
@@ -146,7 +148,8 @@ class SlackNotificationIntegrationTest {
         );
         assertThat(deliveries).hasSize(1);
         assertThat(deliveries.get(0).get("event_id")).isEqualTo(notableId);
-        assertThat(deliveries.get(0).get("message")).isEqualTo("&lt;!channel&gt; A &amp; B &gt; C");
+        // Stored unescaped in DB; escaped only when sent to Slack
+        assertThat(deliveries.get(0).get("message")).isEqualTo("<!channel> A & B > C");
         assertThat(deliveries.get(0).get("status")).isEqualTo("PENDING");
     }
 
@@ -158,7 +161,7 @@ class SlackNotificationIntegrationTest {
         NotificationSender sender = createSender("/hooks/secret-token", 1);
 
         long e1 = insertEvent("billing", "evt-200", "invoice.paid", "Paid");
-        insertPendingDelivery(e1, "Invoice paid &amp; settled");
+        insertPendingDelivery(e1, "<!channel> Paid & <ok> > 0");
         assertThat(sender.sendNextDue()).isTrue();
 
         Map<String, Object> row1 = jdbcTemplate.queryForMap(
@@ -168,7 +171,7 @@ class SlackNotificationIntegrationTest {
         assertThat(row1.get("sent_at")).isNotNull();
         wireMock.verify(postRequestedFor(urlEqualTo("/hooks/secret-token"))
                 .withHeader("Content-Type", equalTo("application/json"))
-                .withRequestBody(containing("Invoice paid &amp; settled")));
+                .withRequestBody(containing("&lt;!channel&gt; Paid &amp; &lt;ok&gt; &gt; 0")));
 
         // 429 with Retry-After: 42
         wireMock.resetAll();
@@ -310,7 +313,10 @@ class SlackNotificationIntegrationTest {
     private JsonNode getJson(String path) throws Exception {
         try (HttpClient client = HttpClient.newHttpClient()) {
             HttpResponse<String> res = client.send(
-                    HttpRequest.newBuilder().uri(URI.create("http://localhost:" + port + path)).GET().build(),
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + path))
+                            .header("Authorization", "Bearer " + TestJwtHelper.userToken())
+                            .GET().build(),
                     HttpResponse.BodyHandlers.ofString()
             );
             assertThat(res.statusCode()).isEqualTo(200);

@@ -94,3 +94,27 @@ These are my design decisions, not AI mistakes. I compared my design with an upd
 ## Build order
 
 Required features first, then SSE, the sample apps and replay.
+
+---
+
+# Phase log
+
+## Phase 1 — Templates, feed APIs, and JaCoCo
+
+- **Built:** `jacoco-maven-plugin:0.8.16` reporting; template CRUD + preview with `@Version` optimistic locking (`409` on stale version) and `updated_at` from `Clock`; `GET /api/feed` (dynamic SQL, keyset cursor on `(occurred_at, id)`, separate `actorId`/`actor` filters where `actor` matches only `actor_id IS NULL`); `GET /api/feed/updates` with 5s-lag watermark; `GET /api/feed/facets`; unit, integration, and N+1 statement-count tests.
+- **Mistakes and fixes:**
+  1. `FeedCursorTest` failed because `FeedCursor.decode` accepted negative `epochMillis` (`-1:1`). Added `epochMillis < 0` rejection.
+  2. Initial `GET /api/feed/updates` capped rows with `id <= :watermark`, holding back fresh items. Removed the upper cap so fresh items return immediately while only the returned `watermark` lags by 5s (advancing to the last returned `id` when `hasMore=true` so paging cannot loop), with tests for both.
+
+## Phase 2 — Slack notifications
+
+- **Built:** `FeedNotifier` interface with `MockFeedNotifier` and `SlackWebhookNotifier` (`RestClient`), `SlackTextEscaper`, `notification_delivery` written for notable events in the same transaction as `feed_item`, `NotificationSender` (`FOR UPDATE SKIP LOCKED` + lease, HTTP call outside any DB transaction, `~1/s`, `Retry-After` handling, 5 attempts then `FAILED`), `GET /api/notifications` (`@EntityGraph`), WireMock and N+1 tests.
+- **Mistakes and fixes:**
+  1. `org.wiremock:wiremock:3.13.3` failed to start (`Jetty 11 is not present`) on Spring Boot 4's Tomcat classpath. Switched to `org.wiremock:wiremock-standalone:3.13.3`.
+  2. `SlackWebhookNotifier`'s `java.net.http.HttpClient` hit `ResourceAccessException` against WireMock's HTTP/1.1 server. Configured `.version(HttpClient.Version.HTTP_1_1)` and surfaced the root-cause exception class name (never URL or body).
+  3. Escaping `& < >` was initially applied when storing `notification_delivery.message` instead of only when sending to Slack. Moved escaping into `SlackWebhookNotifier.send` and updated the integration test to prove storage is unescaped and WireMock receives escaped text.
+
+## Phase 3 — Security (JWT, roles, CORS, Swagger Authorize)
+
+- **Built:** Spring Security HS256 OAuth2 resource server (`spring-boot-starter-security`, `spring-boot-starter-security-oauth2-resource-server`, `JWT_SECRET` ≥ 32 bytes from env with no default), role-based authorization (admin-only template writes and `POST /api/events/test`, service-token `subject == source` check returning `403`), CORS allow-list, `ApiError` JSON for `401`/`403`, Swagger open in `dev` only with Bearer `Authorize` button, `scripts/mint-dev-token.mjs`, and `SecurityIntegrationTest` + `DevSwaggerSecurityIntegrationTest`.
+- **Mistakes and fixes:** None so far (updating this note only if verification reveals one).

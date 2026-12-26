@@ -58,7 +58,8 @@ import static org.mockito.Mockito.reset;
                 "eventripple.messaging.retry-delays-ms[0]=100",
                 "eventripple.messaging.retry-delays-ms[1]=150",
                 "eventripple.messaging.retry-delays-ms[2]=200",
-                "management.endpoint.health.show-details=always"
+                "management.endpoint.health.show-details=always",
+                "JWT_SECRET=test-jwt-secret-that-is-at-least-32-bytes-long!"
         }
 )
 @Testcontainers

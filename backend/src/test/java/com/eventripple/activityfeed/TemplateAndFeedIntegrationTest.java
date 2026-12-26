@@ -54,7 +54,8 @@ import static org.mockito.Mockito.verify;
                 "RABBITMQ_PASSWORD=service-connection",
                 "eventripple.messaging.relay-enabled=false",
                 "eventripple.notify.enabled=false",
-                "spring.jpa.properties.hibernate.generate_statistics=true"
+                "spring.jpa.properties.hibernate.generate_statistics=true",
+                "JWT_SECRET=test-jwt-secret-that-is-at-least-32-bytes-long!"
         }
 )
 @Testcontainers
@@ -374,7 +375,8 @@ class TemplateAndFeedIntegrationTest {
     private HttpResponse<String> send(String method, String path, String body) throws Exception {
         try (HttpClient client = HttpClient.newHttpClient()) {
             HttpRequest.Builder builder = HttpRequest.newBuilder()
-                    .uri(URI.create("http://localhost:" + port + path));
+                    .uri(URI.create("http://localhost:" + port + path))
+                    .header("Authorization", "Bearer " + TestJwtHelper.adminToken());
             if (body != null) {
                 builder.header("Content-Type", "application/json")
                         .method(method, HttpRequest.BodyPublishers.ofString(body));
