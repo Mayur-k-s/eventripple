@@ -406,7 +406,7 @@ Keyboard use, a visible navy focus ring, labelled inputs and politely announced 
 
 **Seed.** A script in the repository loads 10 lakh events and feed items across 90 days, at least three sources, with uneven types and actors, using multi-row inserts in chunks. It writes no outbox or delivery rows.
 
-**Three sample apps *(planned)*.** One small codebase run three times with different configuration (`billing`, `crm`, `support`). Each instance has React, Spring Boot, and its own transactional outbox, sharing one local MySQL server with a separate schema and database user per app, sending events to `POST /api/events` with a service JWT.
+**Three sample apps *(backends built — Phase 7; React UIs planned)*.** One small Spring Boot codebase (`sample-producer/`) run three times on `127.0.0.1` (`8091`, `8092`, `8093`) as `billing`, `crm`, and `support`. Each instance uses its own MySQL schema (`sample_billing`, `sample_crm`, `sample_support`), scoped database user, transactional outbox (`FOR UPDATE SKIP LOCKED` in `READ COMMITTED`, connect/read timeouts safely below lease, stable `event_id` per row), exact `BigDecimal` JSON handling, and service JWT. Only `400`, `403`, and `413` become `FAILED`; `401`, `429` (`Retry-After`), `5xx`, network errors, and unexpected statuses retry indefinitely at capped exponential backoff with no max attempts.
 
 **Observability *(planned)*.** Include the sender `event_id` / `external_id` in MDC on every log line so one event can be traced across API, relay, worker, and Slack sender. Export metrics for queue depth, DLQ count, outbox backlog, oldest unpublished age, processing failures, and Slack failures; alert when the DLQ is non-empty or backlog keeps growing.
 

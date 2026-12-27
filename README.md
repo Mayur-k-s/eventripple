@@ -111,3 +111,75 @@ Docker must be running so Testcontainers can start `mysql:8.4.13.1` and `rabbitm
    ```bash
    docker compose down
    ```
+
+## Sample producer apps (`billing`, `crm`, `support`)
+
+`sample-producer/` is one Spring Boot codebase run three times on `127.0.0.1` (`8091`, `8092`, `8093`), each with its own MySQL schema, scoped DB user, transactional outbox, and service JWT.
+
+### 1. Add sample passwords and tokens to `.env` (without printing secrets)
+
+```bash
+# Append DB passwords generated with openssl (silent — nothing printed to stdout)
+printf 'BILLING_DB_PASSWORD=%s\nCRM_DB_PASSWORD=%s\nSUPPORT_DB_PASSWORD=%s\n' \
+  "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" >> .env
+
+# Mint 24h service tokens (JWT_TTL_SECONDS default is 86400) and append silently
+(
+  set -a; source .env; set +a
+  printf 'BILLING_SERVICE_TOKEN=%s\nCRM_SERVICE_TOKEN=%s\nSUPPORT_SERVICE_TOKEN=%s\n' \
+    "$(node scripts/mint-dev-token.mjs billing)" \
+    "$(node scripts/mint-dev-token.mjs crm)" \
+    "$(node scripts/mint-dev-token.mjs support)" >> .env
+)
+```
+
+**Token lifetime & renewal:** `scripts/mint-dev-token.mjs` mints HS256 tokens valid for **24 hours** (`JWT_TTL_SECONDS=86400` by default). If a token expires, EventRipple returns `401`; the producer **keeps retrying indefinitely** at capped backoff (up to 60s) and logs a clear warning — no rows are marked `FAILED` or lost. To renew a token, re-mint it silently (e.g. replace `BILLING_SERVICE_TOKEN` in `.env` with a fresh `JWT_TTL_SECONDS=86400 node scripts/mint-dev-token.mjs billing`) and restart that producer instance; queued outbox rows deliver with their original stable `event_id` and deduplicate automatically.
+
+### 2. Create the 3 MySQL schemas and scoped users (keeps existing volume)
+
+```bash
+(
+  set -a; source .env; set +a
+  ./scripts/create-sample-schemas.sh
+)
+```
+
+### 3. Run all three sample apps (in separate terminals)
+
+```bash
+# Billing (port 8091)
+(set -a; source .env; set +a; AGG_PORT="$SERVER_PORT"; cd sample-producer && \
+  SERVER_PORT=8091 PRODUCER_SOURCE=billing DB_NAME=sample_billing DB_USER=billing_app \
+  DB_PASSWORD="$BILLING_DB_PASSWORD" SERVICE_TOKEN="$BILLING_SERVICE_TOKEN" \
+  AGGREGATOR_URL="http://127.0.0.1:${AGG_PORT}" ../backend/mvnw spring-boot:run)
+
+# CRM (port 8092)
+(set -a; source .env; set +a; AGG_PORT="$SERVER_PORT"; cd sample-producer && \
+  SERVER_PORT=8092 PRODUCER_SOURCE=crm DB_NAME=sample_crm DB_USER=crm_app \
+  DB_PASSWORD="$CRM_DB_PASSWORD" SERVICE_TOKEN="$CRM_SERVICE_TOKEN" \
+  AGGREGATOR_URL="http://127.0.0.1:${AGG_PORT}" ../backend/mvnw spring-boot:run)
+
+# Support (port 8093)
+(set -a; source .env; set +a; AGG_PORT="$SERVER_PORT"; cd sample-producer && \
+  SERVER_PORT=8093 PRODUCER_SOURCE=support DB_NAME=sample_support DB_USER=support_app \
+  DB_PASSWORD="$SUPPORT_DB_PASSWORD" SERVICE_TOKEN="$SUPPORT_SERVICE_TOKEN" \
+  AGGREGATOR_URL="http://127.0.0.1:${AGG_PORT}" ../backend/mvnw spring-boot:run)
+```
+
+### 4. Demo one event from each
+
+```bash
+curl -sS -X POST http://127.0.0.1:8091/api/records -H "Content-Type: application/json" \
+  -d '{"type":"invoice.created","actor":"Asha","actorId":"u-1","subject":"INV-DEMO-1","data":{"amount":1200.50,"currency":"INR"}}'
+curl -sS -X POST http://127.0.0.1:8092/api/records -H "Content-Type: application/json" \
+  -d '{"type":"deal.won","actor":"Rohan","actorId":"u-2","subject":"DEAL-DEMO-1","data":{"amount":50000,"currency":"USD"}}'
+curl -sS -X POST http://127.0.0.1:8093/api/records -H "Content-Type: application/json" \
+  -d '{"type":"ticket.resolved","actor":"Neha","actorId":"u-3","subject":"TKT-DEMO-1","data":{"priority":"high"}}'
+```
+
+### 5. Test `sample-producer`
+
+```bash
+cd sample-producer
+../backend/mvnw clean verify
+```

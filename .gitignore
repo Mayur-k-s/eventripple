@@ -11,3 +11,5 @@ backend/target/
 *.iml
 .vscode/
 .DS_Store
+
+sample-producer/target/
