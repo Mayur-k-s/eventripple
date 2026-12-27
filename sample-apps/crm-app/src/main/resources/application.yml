@@ -1,0 +1,18 @@
+server:
+  address: ${CRM_SERVER_ADDRESS:127.0.0.1}
+  port: ${CRM_SERVER_PORT:8092}
+
+spring:
+  application:
+    name: crm-app
+  config:
+    import: classpath:producer-defaults.yml
+  datasource:
+    url: jdbc:mysql://${CRM_DB_HOST:${DB_HOST:localhost}}:${CRM_DB_PORT:${DB_PORT:3306}}/${CRM_DB_NAME:sample_crm}?serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${CRM_DB_USER:crm_app}
+    password: ${CRM_DB_PASSWORD}
+
+producer:
+  source: crm
+  aggregator-url: ${CRM_AGGREGATOR_URL:http://127.0.0.1:${SERVER_PORT:8081}}
+  service-token: ${CRM_SERVICE_TOKEN}

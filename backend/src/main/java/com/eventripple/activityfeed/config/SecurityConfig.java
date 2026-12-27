@@ -1,6 +1,6 @@
 package com.eventripple.activityfeed.config;
 
-import com.eventripple.activityfeed.common.ApiError;
+import com.eventripple.activityfeed.common.ErrorResponseWriter;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -9,7 +9,6 @@ import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -24,13 +23,10 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
-import tools.jackson.databind.ObjectMapper;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -47,8 +43,7 @@ public class SecurityConfig {
             HttpSecurity http,
             Environment environment,
             CorsConfigurationSource corsConfigurationSource,
-            ObjectMapper objectMapper,
-            Clock clock
+            ErrorResponseWriter errorResponseWriter
     ) throws Exception {
         boolean isDev = environment.acceptsProfiles(Profiles.of("dev"));
 
@@ -74,15 +69,15 @@ public class SecurityConfig {
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
                         .authenticationEntryPoint((req, res, ex) ->
-                                writeError(res, objectMapper, clock, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication required"))
+                                errorResponseWriter.write(res, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication required"))
                         .accessDeniedHandler((req, res, ex) ->
-                                writeError(res, objectMapper, clock, HttpStatus.FORBIDDEN, "FORBIDDEN", "Access denied"))
+                                errorResponseWriter.write(res, HttpStatus.FORBIDDEN, "FORBIDDEN", "Access denied"))
                 )
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, authEx) ->
-                                writeError(res, objectMapper, clock, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication required"))
+                                errorResponseWriter.write(res, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication required"))
                         .accessDeniedHandler((req, res, accessEx) ->
-                                writeError(res, objectMapper, clock, HttpStatus.FORBIDDEN, "FORBIDDEN", "Access denied"))
+                                errorResponseWriter.write(res, HttpStatus.FORBIDDEN, "FORBIDDEN", "Access denied"))
                 );
 
         return http.build();
@@ -151,20 +146,5 @@ public class SecurityConfig {
             }
             authorities.add(new SimpleGrantedAuthority(normalized));
         }
-    }
-
-    private void writeError(
-            jakarta.servlet.http.HttpServletResponse response,
-            ObjectMapper objectMapper,
-            Clock clock,
-            HttpStatus status,
-            String code,
-            String message
-    ) throws java.io.IOException {
-        ApiError error = new ApiError(Instant.now(clock), status.value(), code, message, List.of());
-        response.setStatus(status.value());
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.getWriter().write(objectMapper.writeValueAsString(error));
     }
 }

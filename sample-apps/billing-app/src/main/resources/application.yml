@@ -1,0 +1,18 @@
+server:
+  address: ${BILLING_SERVER_ADDRESS:127.0.0.1}
+  port: ${BILLING_SERVER_PORT:8091}
+
+spring:
+  application:
+    name: billing-app
+  config:
+    import: classpath:producer-defaults.yml
+  datasource:
+    url: jdbc:mysql://${BILLING_DB_HOST:${DB_HOST:localhost}}:${BILLING_DB_PORT:${DB_PORT:3306}}/${BILLING_DB_NAME:sample_billing}?serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${BILLING_DB_USER:billing_app}
+    password: ${BILLING_DB_PASSWORD}
+
+producer:
+  source: billing
+  aggregator-url: ${BILLING_AGGREGATOR_URL:http://127.0.0.1:${SERVER_PORT:8081}}
+  service-token: ${BILLING_SERVICE_TOKEN}

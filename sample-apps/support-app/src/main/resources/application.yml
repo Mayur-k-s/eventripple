@@ -1,0 +1,18 @@
+server:
+  address: ${SUPPORT_SERVER_ADDRESS:127.0.0.1}
+  port: ${SUPPORT_SERVER_PORT:8093}
+
+spring:
+  application:
+    name: support-app
+  config:
+    import: classpath:producer-defaults.yml
+  datasource:
+    url: jdbc:mysql://${SUPPORT_DB_HOST:${DB_HOST:localhost}}:${SUPPORT_DB_PORT:${DB_PORT:3306}}/${SUPPORT_DB_NAME:sample_support}?serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${SUPPORT_DB_USER:support_app}
+    password: ${SUPPORT_DB_PASSWORD}
+
+producer:
+  source: support
+  aggregator-url: ${SUPPORT_AGGREGATOR_URL:http://127.0.0.1:${SERVER_PORT:8081}}
+  service-token: ${SUPPORT_SERVICE_TOKEN}

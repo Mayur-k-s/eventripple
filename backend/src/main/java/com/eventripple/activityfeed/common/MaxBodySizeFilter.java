@@ -10,10 +10,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
-import tools.jackson.databind.ObjectMapper;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
@@ -22,9 +20,6 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
-import java.time.Instant;
-import java.util.List;
 
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -32,12 +27,10 @@ public class MaxBodySizeFilter extends OncePerRequestFilter {
 
     public static final int MAX_BYTES = 64 * 1024;
 
-    private final ObjectMapper objectMapper;
-    private final Clock clock;
+    private final ErrorResponseWriter errorResponseWriter;
 
-    public MaxBodySizeFilter(ObjectMapper objectMapper, Clock clock) {
-        this.objectMapper = objectMapper;
-        this.clock = clock;
+    public MaxBodySizeFilter(ErrorResponseWriter errorResponseWriter) {
+        this.errorResponseWriter = errorResponseWriter;
     }
 
     @Override
@@ -85,17 +78,12 @@ public class MaxBodySizeFilter extends OncePerRequestFilter {
     }
 
     private void writePayloadTooLarge(HttpServletResponse response) throws IOException {
-        ApiError error = new ApiError(
-                Instant.now(clock),
-                HttpStatus.CONTENT_TOO_LARGE.value(),
+        errorResponseWriter.write(
+                response,
+                HttpStatus.CONTENT_TOO_LARGE,
                 "PAYLOAD_TOO_LARGE",
-                "Request body must not exceed 64 KB",
-                List.of()
+                "Request body must not exceed 64 KB"
         );
-        response.setStatus(HttpStatus.CONTENT_TOO_LARGE.value());
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.getWriter().write(objectMapper.writeValueAsString(error));
     }
 
     private static final class CachedBodyHttpServletRequest extends HttpServletRequestWrapper {

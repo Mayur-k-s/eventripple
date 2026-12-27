@@ -12,4 +12,4 @@ backend/target/
 .vscode/
 .DS_Store
 
-sample-producer/target/
+sample-apps/**/target/

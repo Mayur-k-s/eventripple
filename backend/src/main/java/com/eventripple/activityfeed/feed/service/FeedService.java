@@ -1,5 +1,7 @@
 package com.eventripple.activityfeed.feed.service;
 
+import com.eventripple.activityfeed.feed.dto.FeedCursor;
+import com.eventripple.activityfeed.feed.dto.FeedFilter;
 import com.eventripple.activityfeed.feed.dto.FeedFacetsResponse;
 import com.eventripple.activityfeed.feed.dto.FeedItemResponse;
 import com.eventripple.activityfeed.feed.dto.FeedPageResponse;

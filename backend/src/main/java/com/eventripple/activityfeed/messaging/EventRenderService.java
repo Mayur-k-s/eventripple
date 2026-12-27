@@ -55,10 +55,7 @@ public class EventRenderService {
     public void process(long eventId) {
         ActivityEvent event = activityEventRepository.findByIdForUpdate(eventId)
                 .orElse(null);
-        if (event == null) {
-            return;
-        }
-        if (event.getStatus() == EventStatus.PROCESSED || event.getStatus() == EventStatus.FAILED) {
+        if (event == null || isTerminal(event)) {
             return;
         }
 
@@ -71,6 +68,25 @@ public class EventRenderService {
                 ZoneOffset.UTC
         );
 
+        long feedItemId = insertFeedItem(event, rendered, occurredAtUtc, createdAtUtc);
+        upsertFacets(event);
+        insertNotificationIfNotable(event, rendered, createdAtUtc);
+        event.markProcessed();
+
+        // Published strictly after commit by FeedLivePublisher (@TransactionalEventListener).
+        publishLiveFeedItem(feedItemId, event, rendered);
+    }
+
+    private boolean isTerminal(ActivityEvent event) {
+        return event.getStatus() == EventStatus.PROCESSED || event.getStatus() == EventStatus.FAILED;
+    }
+
+    private long insertFeedItem(
+            ActivityEvent event,
+            RenderedFeed rendered,
+            LocalDateTime occurredAtUtc,
+            LocalDateTime createdAtUtc
+    ) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(con -> {
             PreparedStatement ps = con.prepareStatement(
@@ -96,27 +112,33 @@ public class EventRenderService {
             return ps;
         }, keyHolder);
         Number key = keyHolder.getKey();
-        long feedItemId = key == null ? 0L : key.longValue();
+        return key == null ? 0L : key.longValue();
+    }
 
-        upsertFacets(event);
-        if (rendered.notable()) {
-            String message = TemplateRenderer.truncate(
-                    rendered.text(),
-                    TemplateRenderer.MAX_RENDERED_LENGTH
-            );
-            jdbcTemplate.update(
-                    """
-                    INSERT INTO notification_delivery (event_id, message, status, attempts, next_attempt_at)
-                    VALUES (?, ?, 'PENDING', 0, ?)
-                    """,
-                    event.getId(),
-                    message,
-                    createdAtUtc
-            );
+    private void insertNotificationIfNotable(
+            ActivityEvent event,
+            RenderedFeed rendered,
+            LocalDateTime createdAtUtc
+    ) {
+        if (!rendered.notable()) {
+            return;
         }
-        event.markProcessed();
+        String message = TemplateRenderer.truncate(
+                rendered.text(),
+                TemplateRenderer.MAX_RENDERED_LENGTH
+        );
+        jdbcTemplate.update(
+                """
+                INSERT INTO notification_delivery (event_id, message, status, attempts, next_attempt_at)
+                VALUES (?, ?, 'PENDING', 0, ?)
+                """,
+                event.getId(),
+                message,
+                createdAtUtc
+        );
+    }
 
-        // Published strictly after commit by FeedLivePublisher (@TransactionalEventListener).
+    private void publishLiveFeedItem(long feedItemId, ActivityEvent event, RenderedFeed rendered) {
         eventPublisher.publishEvent(new FeedItemCreatedEvent(new FeedItemResponse(
                 feedItemId,
                 event.getId(),

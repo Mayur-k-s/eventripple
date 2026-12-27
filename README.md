@@ -6,7 +6,7 @@ This repository currently contains the backend skeleton (Spring Boot 4.2.1, Java
 
 ## Prerequisites
 
-- Java 25 (Temurin)
+- Java 25 (Temurin). If your default shell JDK is different, prefix `./mvnw` commands with `JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home` (or your Temurin 25 path).
 - Docker with Docker Compose (for local services and Testcontainers integration tests)
 
 ## Environment setup
@@ -112,9 +112,9 @@ Docker must be running so Testcontainers can start `mysql:8.4.13.1` and `rabbitm
    docker compose down
    ```
 
-## Sample producer apps (`billing`, `crm`, `support`)
+## Sample apps (`billing`, `crm`, `support`)
 
-`sample-producer/` is one Spring Boot codebase run three times on `127.0.0.1` (`8091`, `8092`, `8093`), each with its own MySQL schema, scoped DB user, transactional outbox, and service JWT.
+`sample-apps/` is a Maven multi-module project containing `producer-core` (shared transactional outbox, record API, aggregator client, and Flyway `V1__create_producer_tables.sql`) plus three thin Spring Boot apps (`billing-app`, `crm-app`, `support-app`) running on `127.0.0.1` (`8091`, `8092`, `8093`). Each app ignores the backend's `SERVER_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD` from `.env` and uses app-specific environment variables (`BILLING_*`, `CRM_*`, `SUPPORT_*`).
 
 ### 1. Add sample passwords and tokens to `.env` (without printing secrets)
 
@@ -146,24 +146,17 @@ printf 'BILLING_DB_PASSWORD=%s\nCRM_DB_PASSWORD=%s\nSUPPORT_DB_PASSWORD=%s\n' \
 
 ### 3. Run all three sample apps (in separate terminals)
 
+Each app reads its own env vars (`BILLING_SERVER_PORT`/`BILLING_DB_NAME`/`BILLING_DB_USER`/`BILLING_DB_PASSWORD`/`BILLING_SERVICE_TOKEN`, etc.) with defaults matching its port, schema, and DB user, so sourcing `.env` directly works without overriding backend variables:
+
 ```bash
 # Billing (port 8091)
-(set -a; source .env; set +a; AGG_PORT="$SERVER_PORT"; cd sample-producer && \
-  SERVER_PORT=8091 PRODUCER_SOURCE=billing DB_NAME=sample_billing DB_USER=billing_app \
-  DB_PASSWORD="$BILLING_DB_PASSWORD" SERVICE_TOKEN="$BILLING_SERVICE_TOKEN" \
-  AGGREGATOR_URL="http://127.0.0.1:${AGG_PORT}" ../backend/mvnw spring-boot:run)
+(set -a; source .env; set +a; cd sample-apps && ./mvnw -pl billing-app spring-boot:run)
 
 # CRM (port 8092)
-(set -a; source .env; set +a; AGG_PORT="$SERVER_PORT"; cd sample-producer && \
-  SERVER_PORT=8092 PRODUCER_SOURCE=crm DB_NAME=sample_crm DB_USER=crm_app \
-  DB_PASSWORD="$CRM_DB_PASSWORD" SERVICE_TOKEN="$CRM_SERVICE_TOKEN" \
-  AGGREGATOR_URL="http://127.0.0.1:${AGG_PORT}" ../backend/mvnw spring-boot:run)
+(set -a; source .env; set +a; cd sample-apps && ./mvnw -pl crm-app spring-boot:run)
 
 # Support (port 8093)
-(set -a; source .env; set +a; AGG_PORT="$SERVER_PORT"; cd sample-producer && \
-  SERVER_PORT=8093 PRODUCER_SOURCE=support DB_NAME=sample_support DB_USER=support_app \
-  DB_PASSWORD="$SUPPORT_DB_PASSWORD" SERVICE_TOKEN="$SUPPORT_SERVICE_TOKEN" \
-  AGGREGATOR_URL="http://127.0.0.1:${AGG_PORT}" ../backend/mvnw spring-boot:run)
+(set -a; source .env; set +a; cd sample-apps && ./mvnw -pl support-app spring-boot:run)
 ```
 
 ### 4. Demo one event from each
@@ -177,9 +170,19 @@ curl -sS -X POST http://127.0.0.1:8093/api/records -H "Content-Type: application
   -d '{"type":"ticket.resolved","actor":"Neha","actorId":"u-3","subject":"TKT-DEMO-1","data":{"priority":"high"}}'
 ```
 
-### 5. Test `sample-producer`
+### 5. Test `sample-apps`
 
 ```bash
-cd sample-producer
-../backend/mvnw clean verify
+cd sample-apps
+./mvnw clean verify
 ```
+
+### 6. How to add a fourth sample app (e.g., `warehouse-app`)
+
+1. Create `sample-apps/warehouse-app/pom.xml` with parent `com.eventripple:sample-apps`, dependency `com.eventripple:producer-core`, `spring-boot-starter-test` (`test` scope), and `spring-boot-maven-plugin`.
+2. Add `<module>warehouse-app</module>` to `sample-apps/pom.xml`.
+3. Add `sample-apps/warehouse-app/src/main/java/com/eventripple/warehouse/WarehouseApplication.java`:
+   - Annotate with `@SpringBootApplication(scanBasePackages = {"com.eventripple.warehouse", "com.eventripple.producer"})`, `@EntityScan(basePackages = "com.eventripple.producer")`, and `@EnableJpaRepositories(basePackages = "com.eventripple.producer")`.
+   - Call `ProducerApplicationRunner.run(WarehouseApplication.class, "WAREHOUSE", 8094, args);` from `main` so backend `SERVER_PORT` in `.env` cannot override the app's port.
+4. Add `sample-apps/warehouse-app/src/main/resources/application.yml` importing `classpath:producer-defaults.yml` and using `WAREHOUSE_*` env vars (`WAREHOUSE_SERVER_PORT:8094`, `WAREHOUSE_DB_NAME:sample_warehouse`, `WAREHOUSE_DB_USER:warehouse_app`, `WAREHOUSE_DB_PASSWORD`, `WAREHOUSE_SERVICE_TOKEN`, `producer.source: warehouse`).
+5. Create the schema/user (`sample_warehouse` / `warehouse_app`), add `WAREHOUSE_DB_PASSWORD` and a `warehouse`-subject JWT (`WAREHOUSE_SERVICE_TOKEN`) to `.env`, and add a `WarehouseApplicationConfigTest` verifying it ignores backend `.env` vars.

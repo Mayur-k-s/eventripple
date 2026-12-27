@@ -1,5 +1,6 @@
 package com.eventripple.activityfeed.event.service;
 
+import com.eventripple.activityfeed.common.MysqlErrors;
 import com.eventripple.activityfeed.event.dto.EventAcceptedResponse;
 import com.eventripple.activityfeed.event.dto.EventRequest;
 import com.eventripple.activityfeed.event.entity.ActivityEvent;
@@ -18,7 +19,6 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
-import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -32,8 +32,6 @@ public class EventIngestService {
 
     private static final Logger log = LoggerFactory.getLogger(EventIngestService.class);
     private static final Duration MAX_FUTURE_SKEW = Duration.ofMinutes(5);
-    private static final int MYSQL_DUPLICATE_KEY_ERROR = 1062;
-    private static final int MYSQL_DEADLOCK_ERROR = 1213;
     private static final int MAX_DEADLOCK_ATTEMPTS = 3;
     private static final long DEADLOCK_BACKOFF_BASE_MS = 10L;
     private static final long DEADLOCK_BACKOFF_JITTER_MS = 15L;
@@ -110,12 +108,12 @@ public class EventIngestService {
                     });
                     return eventMapper.toAcceptedResponse(saved);
                 } catch (DataIntegrityViolationException ex) {
-                    if (!isDuplicateSourceExternalId(ex)) {
+                    if (!MysqlErrors.hasDuplicateKey(ex, SOURCE_EXTERNAL_ID_KEY)) {
                         throw ex;
                     }
                     return handleDuplicate(request, externalId, occurredAt, normalizedData);
                 } catch (DataAccessException ex) {
-                    if (!isDeadlock(ex) || attempt == MAX_DEADLOCK_ATTEMPTS) {
+                    if (!MysqlErrors.hasErrorCode(ex, MysqlErrors.DEADLOCK_ERROR) || attempt == MAX_DEADLOCK_ATTEMPTS) {
                         throw ex;
                     }
                     log.warn(
@@ -163,31 +161,6 @@ public class EventIngestService {
         }
 
         return eventMapper.toAcceptedResponse(existing);
-    }
-
-    private boolean isDuplicateSourceExternalId(Throwable throwable) {
-        Throwable current = throwable;
-        while (current != null) {
-            if (current instanceof SQLException sqlEx
-                    && sqlEx.getErrorCode() == MYSQL_DUPLICATE_KEY_ERROR
-                    && sqlEx.getMessage() != null
-                    && sqlEx.getMessage().toLowerCase().contains(SOURCE_EXTERNAL_ID_KEY)) {
-                return true;
-            }
-            current = current.getCause();
-        }
-        return false;
-    }
-
-    private boolean isDeadlock(Throwable throwable) {
-        Throwable current = throwable;
-        while (current != null) {
-            if (current instanceof SQLException sqlEx && sqlEx.getErrorCode() == MYSQL_DEADLOCK_ERROR) {
-                return true;
-            }
-            current = current.getCause();
-        }
-        return false;
     }
 
     private void sleepBeforeRetry(int attempt) {

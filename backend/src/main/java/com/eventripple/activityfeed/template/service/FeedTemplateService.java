@@ -1,6 +1,7 @@
 package com.eventripple.activityfeed.template.service;
 
 import com.eventripple.activityfeed.common.ConflictException;
+import com.eventripple.activityfeed.common.MysqlErrors;
 import com.eventripple.activityfeed.common.PageResponse;
 import com.eventripple.activityfeed.common.ResourceNotFoundException;
 import com.eventripple.activityfeed.event.entity.ActivityEvent;
@@ -21,18 +22,16 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
 @Service
 public class FeedTemplateService {
 
-    private static final int MYSQL_DUPLICATE_KEY_ERROR = 1062;
     private static final int MAX_PAGE_SIZE = 100;
+    private static final String EVENT_TYPE_KEY = "uq_feed_template_event_type";
 
     private final FeedTemplateRepository repository;
     private final FeedTemplateMapper mapper;
@@ -90,7 +89,7 @@ public class FeedTemplateService {
         try {
             return mapper.toResponse(repository.saveAndFlush(entity));
         } catch (DataIntegrityViolationException ex) {
-            if (isDuplicateEventType(ex)) {
+            if (MysqlErrors.hasDuplicateKey(ex, EVENT_TYPE_KEY)) {
                 throw new ConflictException("Template already exists for eventType: " + request.eventType());
             }
             throw ex;
@@ -113,7 +112,7 @@ public class FeedTemplateService {
         try {
             return mapper.toResponse(repository.saveAndFlush(entity));
         } catch (DataIntegrityViolationException ex) {
-            if (isDuplicateEventType(ex)) {
+            if (MysqlErrors.hasDuplicateKey(ex, EVENT_TYPE_KEY)) {
                 throw new ConflictException("Template already exists for eventType: " + request.eventType());
             }
             throw ex;
@@ -129,24 +128,7 @@ public class FeedTemplateService {
     @Transactional(readOnly = true)
     public TemplatePreviewResponse preview(long id, TemplatePreviewRequest request) {
         FeedTemplate template = findOrThrow(id);
-        Instant now = nowUtcMillis();
-        Instant occurredAt = (request.occurredAt() != null && !request.occurredAt().isBlank())
-                ? OffsetDateTime.parse(request.occurredAt()).toInstant().truncatedTo(ChronoUnit.MILLIS)
-                : now;
-        String dataJson = (request.data() != null && !request.data().isNull())
-                ? request.data().toString()
-                : null;
-        ActivityEvent sample = new ActivityEvent(
-                request.source(),
-                "preview",
-                request.type() != null ? request.type() : template.getEventType(),
-                request.actor(),
-                request.actorId(),
-                request.subject(),
-                occurredAt,
-                dataJson,
-                now
-        );
+        ActivityEvent sample = mapper.toSampleEvent(request, template, nowUtcMillis());
         RenderedFeed rendered = renderer.render(sample, Optional.of(template));
         return new TemplatePreviewResponse(rendered.text(), rendered.icon(), rendered.notable());
     }
@@ -162,19 +144,5 @@ public class FeedTemplateService {
 
     private String normalizeBlankToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
-    }
-
-    private boolean isDuplicateEventType(Throwable throwable) {
-        Throwable current = throwable;
-        while (current != null) {
-            if (current instanceof SQLException sqlEx
-                    && sqlEx.getErrorCode() == MYSQL_DUPLICATE_KEY_ERROR
-                    && sqlEx.getMessage() != null
-                    && sqlEx.getMessage().toLowerCase().contains("uq_feed_template_event_type")) {
-                return true;
-            }
-            current = current.getCause();
-        }
-        return false;
     }
 }

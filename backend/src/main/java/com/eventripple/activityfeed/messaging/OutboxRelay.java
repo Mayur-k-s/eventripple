@@ -63,72 +63,84 @@ public class OutboxRelay {
 
     public int relayOnce() {
         Integer published = txTemplate.execute(status -> {
-            List<OutboxRow> rows = jdbcTemplate.query(
-                    """
-                    SELECT id, event_id
-                    FROM outbox
-                    WHERE published_at IS NULL
-                    ORDER BY id ASC
-                    LIMIT ?
-                    FOR UPDATE SKIP LOCKED
-                    """,
-                    (rs, rowNum) -> new OutboxRow(rs.getLong("id"), rs.getLong("event_id")),
-                    properties.getRelayBatchSize()
-            );
-
+            List<OutboxRow> rows = claimUnpublishedRows();
             if (rows.isEmpty()) {
                 return 0;
             }
-
-            List<PendingConfirm> pending = new ArrayList<>(rows.size());
-            for (OutboxRow row : rows) {
-                try (var ignored = MDC.putCloseable("eventId", Long.toString(row.eventId()))) {
-                    CorrelationData correlation = publisher.sendAsync(
-                            RabbitConfig.EVENTS_EXCHANGE,
-                            RabbitConfig.EVENTS_ROUTING_KEY,
-                            row.eventId()
-                    );
-                    pending.add(new PendingConfirm(row.id(), correlation));
-                } catch (Exception ex) {
-                    log.warn("Failed to publish outbox row id={} eventId={}: {}",
-                            row.id(), row.eventId(), ex.getClass().getSimpleName());
-                }
-            }
-
+            List<PendingConfirm> pending = publishBatch(rows);
             if (pending.isEmpty()) {
                 return 0;
             }
-
-            long deadlineNanos = System.nanoTime()
-                    + TimeUnit.MILLISECONDS.toNanos(properties.getConfirmTimeoutMs());
-            List<Long> confirmedIds = new ArrayList<>(pending.size());
-            for (PendingConfirm item : pending) {
-                if (publisher.awaitConfirm(item.correlationData(), deadlineNanos)) {
-                    confirmedIds.add(item.outboxId());
-                }
-            }
-
+            List<Long> confirmedIds = awaitConfirmedIds(pending);
             if (confirmedIds.isEmpty()) {
                 return 0;
             }
-
-            LocalDateTime publishedAtUtc = LocalDateTime.ofInstant(
-                    Instant.now(clock).truncatedTo(ChronoUnit.MILLIS),
-                    ZoneOffset.UTC
-            );
-            String placeholders = String.join(",", confirmedIds.stream().map(id -> "?").toList());
-            Object[] params = new Object[confirmedIds.size() + 1];
-            params[0] = publishedAtUtc;
-            for (int i = 0; i < confirmedIds.size(); i++) {
-                params[i + 1] = confirmedIds.get(i);
-            }
-            jdbcTemplate.update(
-                    "UPDATE outbox SET published_at = ? WHERE id IN (" + placeholders + ")",
-                    params
-            );
+            markPublished(confirmedIds);
             return confirmedIds.size();
         });
         return published == null ? 0 : published;
+    }
+
+    private List<OutboxRow> claimUnpublishedRows() {
+        return jdbcTemplate.query(
+                """
+                SELECT id, event_id
+                FROM outbox
+                WHERE published_at IS NULL
+                ORDER BY id ASC
+                LIMIT ?
+                FOR UPDATE SKIP LOCKED
+                """,
+                (rs, rowNum) -> new OutboxRow(rs.getLong("id"), rs.getLong("event_id")),
+                properties.getRelayBatchSize()
+        );
+    }
+
+    private List<PendingConfirm> publishBatch(List<OutboxRow> rows) {
+        List<PendingConfirm> pending = new ArrayList<>(rows.size());
+        for (OutboxRow row : rows) {
+            try (var ignored = MDC.putCloseable("eventId", Long.toString(row.eventId()))) {
+                CorrelationData correlation = publisher.sendAsync(
+                        RabbitConfig.EVENTS_EXCHANGE,
+                        RabbitConfig.EVENTS_ROUTING_KEY,
+                        row.eventId()
+                );
+                pending.add(new PendingConfirm(row.id(), correlation));
+            } catch (Exception ex) {
+                log.warn("Failed to publish outbox row id={} eventId={}: {}",
+                        row.id(), row.eventId(), ex.getClass().getSimpleName());
+            }
+        }
+        return pending;
+    }
+
+    private List<Long> awaitConfirmedIds(List<PendingConfirm> pending) {
+        long deadlineNanos = System.nanoTime()
+                + TimeUnit.MILLISECONDS.toNanos(properties.getConfirmTimeoutMs());
+        List<Long> confirmedIds = new ArrayList<>(pending.size());
+        for (PendingConfirm item : pending) {
+            if (publisher.awaitConfirm(item.correlationData(), deadlineNanos)) {
+                confirmedIds.add(item.outboxId());
+            }
+        }
+        return confirmedIds;
+    }
+
+    private void markPublished(List<Long> confirmedIds) {
+        LocalDateTime publishedAtUtc = LocalDateTime.ofInstant(
+                Instant.now(clock).truncatedTo(ChronoUnit.MILLIS),
+                ZoneOffset.UTC
+        );
+        String placeholders = String.join(",", confirmedIds.stream().map(id -> "?").toList());
+        Object[] params = new Object[confirmedIds.size() + 1];
+        params[0] = publishedAtUtc;
+        for (int i = 0; i < confirmedIds.size(); i++) {
+            params[i + 1] = confirmedIds.get(i);
+        }
+        jdbcTemplate.update(
+                "UPDATE outbox SET published_at = ? WHERE id IN (" + placeholders + ")",
+                params
+        );
     }
 
     private record OutboxRow(long id, long eventId) {

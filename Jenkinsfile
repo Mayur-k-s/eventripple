@@ -7,9 +7,16 @@ pipeline {
                 checkout scm
             }
         }
-        stage('Verify') {
+        stage('Verify Backend') {
             steps {
                 dir('backend') {
+                    sh './mvnw clean verify'
+                }
+            }
+        }
+        stage('Verify Sample Apps') {
+            steps {
+                dir('sample-apps') {
                     sh './mvnw clean verify'
                 }
             }
