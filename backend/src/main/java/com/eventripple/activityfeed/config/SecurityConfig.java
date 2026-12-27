@@ -1,6 +1,7 @@
 package com.eventripple.activityfeed.config;
 
 import com.eventripple.activityfeed.common.ApiError;
+import jakarta.servlet.DispatcherType;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -56,6 +57,7 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> {
+                    auth.dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll();
                     auth.requestMatchers("/actuator/health/**").permitAll();
                     auth.requestMatchers("/actuator/metrics/**").hasRole("ADMIN");
                     if (isDev) {

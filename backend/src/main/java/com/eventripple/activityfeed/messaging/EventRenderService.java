@@ -3,14 +3,21 @@ package com.eventripple.activityfeed.messaging;
 import com.eventripple.activityfeed.event.entity.ActivityEvent;
 import com.eventripple.activityfeed.event.entity.EventStatus;
 import com.eventripple.activityfeed.event.repository.ActivityEventRepository;
+import com.eventripple.activityfeed.feed.dto.FeedItemResponse;
+import com.eventripple.activityfeed.feed.stream.FeedItemCreatedEvent;
 import com.eventripple.activityfeed.template.entity.FeedTemplate;
 import com.eventripple.activityfeed.template.render.RenderedFeed;
 import com.eventripple.activityfeed.template.render.TemplateRenderer;
 import com.eventripple.activityfeed.template.repository.FeedTemplateRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.PreparedStatement;
+import java.sql.Statement;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -26,19 +33,22 @@ public class EventRenderService {
     private final TemplateRenderer templateRenderer;
     private final JdbcTemplate jdbcTemplate;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
 
     public EventRenderService(
             ActivityEventRepository activityEventRepository,
             FeedTemplateRepository feedTemplateRepository,
             TemplateRenderer templateRenderer,
             JdbcTemplate jdbcTemplate,
-            Clock clock
+            Clock clock,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.activityEventRepository = activityEventRepository;
         this.feedTemplateRepository = feedTemplateRepository;
         this.templateRenderer = templateRenderer;
         this.jdbcTemplate = jdbcTemplate;
         this.clock = clock;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional(timeout = 3)
@@ -61,25 +71,32 @@ public class EventRenderService {
                 ZoneOffset.UTC
         );
 
-        jdbcTemplate.update(
-                """
-                INSERT INTO feed_item (
-                    occurred_at, event_id, source, type, actor, actor_id,
-                    subject, rendered_text, icon, notable, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                occurredAtUtc,
-                event.getId(),
-                event.getSource(),
-                event.getType(),
-                event.getActor(),
-                event.getActorId(),
-                event.getSubject(),
-                rendered.text(),
-                rendered.icon(),
-                rendered.notable(),
-                createdAtUtc
-        );
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    INSERT INTO feed_item (
+                        occurred_at, event_id, source, type, actor, actor_id,
+                        subject, rendered_text, icon, notable, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    Statement.RETURN_GENERATED_KEYS
+            );
+            ps.setObject(1, occurredAtUtc);
+            ps.setLong(2, event.getId());
+            ps.setString(3, event.getSource());
+            ps.setString(4, event.getType());
+            ps.setString(5, event.getActor());
+            ps.setString(6, event.getActorId());
+            ps.setString(7, event.getSubject());
+            ps.setString(8, rendered.text());
+            ps.setString(9, rendered.icon());
+            ps.setBoolean(10, rendered.notable());
+            ps.setObject(11, createdAtUtc);
+            return ps;
+        }, keyHolder);
+        Number key = keyHolder.getKey();
+        long feedItemId = key == null ? 0L : key.longValue();
 
         upsertFacets(event);
         if (rendered.notable()) {
@@ -98,6 +115,21 @@ public class EventRenderService {
             );
         }
         event.markProcessed();
+
+        // Published strictly after commit by FeedLivePublisher (@TransactionalEventListener).
+        eventPublisher.publishEvent(new FeedItemCreatedEvent(new FeedItemResponse(
+                feedItemId,
+                event.getId(),
+                event.getOccurredAt(),
+                event.getSource(),
+                event.getType(),
+                event.getActor(),
+                event.getActorId(),
+                event.getSubject(),
+                rendered.text(),
+                rendered.icon(),
+                rendered.notable()
+        )));
     }
 
     private void upsertFacets(ActivityEvent event) {

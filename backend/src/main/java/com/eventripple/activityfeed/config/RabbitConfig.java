@@ -3,6 +3,7 @@ package com.eventripple.activityfeed.config;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.DirectExchange;
+import org.springframework.amqp.core.FanoutExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -10,6 +11,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.util.List;
+import java.util.UUID;
 
 @Configuration
 @EnableConfigurationProperties(MessagingProperties.class)
@@ -34,6 +36,8 @@ public class RabbitConfig {
     public static final String DLQ_PARKING_ROUTING_KEY = "event.parking";
     public static final String DLQ_RETRY_QUEUE = "eventripple.events.dlq.retry";
     public static final String DLQ_RETRY_ROUTING_KEY = "event.dlq.retry";
+
+    public static final String FEED_LIVE_EXCHANGE = "eventripple.feed.live";
 
     @Bean
     public DirectExchange eventsExchange() {
@@ -138,6 +142,24 @@ public class RabbitConfig {
     @Bean
     public Binding dlqRetryBinding(Queue dlqRetryQueue, DirectExchange dlxExchange) {
         return BindingBuilder.bind(dlqRetryQueue).to(dlxExchange).with(DLQ_RETRY_ROUTING_KEY);
+    }
+
+    @Bean
+    public FanoutExchange feedLiveExchange() {
+        return new FanoutExchange(FEED_LIVE_EXCHANGE, true, false);
+    }
+
+    @Bean
+    public Queue feedLiveQueue() {
+        return QueueBuilder.nonDurable("eventripple.feed.live." + UUID.randomUUID())
+                .exclusive()
+                .autoDelete()
+                .build();
+    }
+
+    @Bean
+    public Binding feedLiveBinding(Queue feedLiveQueue, FanoutExchange feedLiveExchange) {
+        return BindingBuilder.bind(feedLiveQueue).to(feedLiveExchange);
     }
 
     private Queue buildRetryQueue(String name, long ttlMs) {
