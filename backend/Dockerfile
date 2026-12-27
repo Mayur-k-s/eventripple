@@ -9,7 +9,8 @@ COPY src src
 RUN ./mvnw -q -DskipTests package
 
 FROM eclipse-temurin:25-jre
-RUN groupadd --system eventripple && useradd --system --gid eventripple eventripple
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system eventripple && useradd --system --gid eventripple eventripple
 WORKDIR /app
 COPY --from=build /app/target/activity-feed-*.jar app.jar
 USER eventripple
