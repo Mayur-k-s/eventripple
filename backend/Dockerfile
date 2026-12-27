@@ -1,4 +1,4 @@
-FROM eclipse-temurin:25-jdk AS build
+FROM eclipse-temurin:25.0.2_10-jdk AS build
 WORKDIR /app
 
 COPY mvnw pom.xml ./
@@ -8,8 +8,8 @@ RUN chmod +x mvnw && ./mvnw -q dependency:go-offline
 COPY src src
 RUN ./mvnw -q -DskipTests package
 
-FROM eclipse-temurin:25-jre
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/* \
+FROM eclipse-temurin:25.0.2_10-jre
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/* \
     && groupadd --system eventripple && useradd --system --gid eventripple eventripple
 WORKDIR /app
 COPY --from=build /app/target/activity-feed-*.jar app.jar
