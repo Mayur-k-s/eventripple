@@ -34,6 +34,16 @@ class EventIdHasherTest {
 
         assertThat(h1).isNotEqualTo(h2);
         assertThat(hNull).isNotEqualTo(hEmpty);
+
+        // Changing any individual field must produce a distinct hash.
+        String base = hasher.hash("billing", "invoice.created", "Asha", "u-1", "INV-1", occurredAt, hasher.parseJson("{\"a\":1}"));
+        assertThat(hasher.hash("crm", "invoice.created", "Asha", "u-1", "INV-1", occurredAt, hasher.parseJson("{\"a\":1}"))).isNotEqualTo(base);
+        assertThat(hasher.hash("billing", "invoice.paid", "Asha", "u-1", "INV-1", occurredAt, hasher.parseJson("{\"a\":1}"))).isNotEqualTo(base);
+        assertThat(hasher.hash("billing", "invoice.created", "Rohan", "u-1", "INV-1", occurredAt, hasher.parseJson("{\"a\":1}"))).isNotEqualTo(base);
+        assertThat(hasher.hash("billing", "invoice.created", "Asha", "u-2", "INV-1", occurredAt, hasher.parseJson("{\"a\":1}"))).isNotEqualTo(base);
+        assertThat(hasher.hash("billing", "invoice.created", "Asha", "u-1", "INV-2", occurredAt, hasher.parseJson("{\"a\":1}"))).isNotEqualTo(base);
+        assertThat(hasher.hash("billing", "invoice.created", "Asha", "u-1", "INV-1", occurredAt.plusSeconds(1), hasher.parseJson("{\"a\":1}"))).isNotEqualTo(base);
+        assertThat(hasher.hash("billing", "invoice.created", "Asha", "u-1", "INV-1", occurredAt, hasher.parseJson("{\"a\":2}"))).isNotEqualTo(base);
     }
 
     @Test
@@ -46,5 +56,39 @@ class EventIdHasherTest {
                 .isEqualByComparingTo(new BigDecimal("12345678901234567890.1234"));
         assertThat(hasher.jsonEquals(left, right)).isTrue();
         assertThat(hasher.jsonEquals(left, different)).isFalse();
+    }
+
+    @Test
+    void coversNullsObjectsArraysPrimitivesAndNormalization() {
+        assertThat(hasher.normalizeData(null)).isNull();
+        assertThat(hasher.normalizeData(hasher.parseJson("null"))).isNull();
+        assertThat(hasher.toCanonicalJson(null)).isNull();
+        assertThat(hasher.toCanonicalJson(hasher.parseJson("null"))).isNull();
+        assertThat(hasher.parseJson(null)).isNull();
+
+        JsonNode normalizedArr = hasher.normalizeData(hasher.parseJson("[{\"b\":2,\"a\":1},\"x\"]"));
+        assertThat(hasher.toCanonicalJson(normalizedArr)).isEqualTo("[{\"a\":1,\"b\":2},\"x\"]");
+
+        assertThat(hasher.jsonEquals(null, null)).isTrue();
+        assertThat(hasher.jsonEquals(hasher.parseJson("null"), null)).isTrue();
+        assertThat(hasher.jsonEquals(null, hasher.parseJson("1"))).isFalse();
+        assertThat(hasher.jsonEquals(hasher.parseJson("1"), null)).isFalse();
+        assertThat(hasher.jsonEquals(hasher.parseJson("1"), hasher.parseJson("null"))).isFalse();
+
+        // Object size mismatch & missing key
+        assertThat(hasher.jsonEquals(hasher.parseJson("{\"a\":1}"), hasher.parseJson("{\"a\":1,\"b\":2}"))).isFalse();
+        assertThat(hasher.jsonEquals(hasher.parseJson("{\"a\":1}"), hasher.parseJson("{\"b\":1}"))).isFalse();
+
+        // Arrays equal, size mismatch, element mismatch
+        assertThat(hasher.jsonEquals(hasher.parseJson("[1,{\"b\":2,\"a\":1}]"), hasher.parseJson("[1.0,{\"a\":1,\"b\":2}]"))).isTrue();
+        assertThat(hasher.jsonEquals(hasher.parseJson("[1,2]"), hasher.parseJson("[1]"))).isFalse();
+        assertThat(hasher.jsonEquals(hasher.parseJson("[1,2]"), hasher.parseJson("[1,3]"))).isFalse();
+
+        // Mismatched types and primitives
+        assertThat(hasher.jsonEquals(hasher.parseJson("\"a\""), hasher.parseJson("\"a\""))).isTrue();
+        assertThat(hasher.jsonEquals(hasher.parseJson("\"a\""), hasher.parseJson("\"b\""))).isFalse();
+        assertThat(hasher.jsonEquals(hasher.parseJson("1"), hasher.parseJson("\"1\""))).isFalse();
+        assertThat(hasher.jsonEquals(hasher.parseJson("{\"a\":1}"), hasher.parseJson("[1]"))).isFalse();
+        assertThat(hasher.jsonEquals(hasher.parseJson("[1]"), hasher.parseJson("1"))).isFalse();
     }
 }

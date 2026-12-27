@@ -57,6 +57,10 @@ class FeedTemplateServiceTest {
         FeedTemplateResponse created = service.create(new FeedTemplateRequest("invoice.created", "{{actor}}", "   ", true));
         assertThat(created.eventType()).isEqualTo("invoice.created");
         assertThat(created.icon()).isNull();
+        assertThat(created.updatedAt()).isEqualTo(now);
+
+        assertThat(service.list(0, 1).items()).hasSize(1);
+        assertThat(service.list(0, 100).items()).hasSize(1);
 
         when(repo.findById(1L)).thenReturn(Optional.of(saved));
         assertThat(service.get(1L).eventType()).isEqualTo("invoice.created");

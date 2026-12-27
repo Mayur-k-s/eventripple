@@ -15,6 +15,7 @@ import com.eventripple.activityfeed.failedevent.entity.FailedEventStatus;
 import com.eventripple.activityfeed.failedevent.mapper.FailedEventMapper;
 import com.eventripple.activityfeed.failedevent.repository.FailedEventRepository;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -51,16 +53,30 @@ class FailedEventServiceTest {
                 "Asha", "u-1", "INV-1", now, null, now);
         event.markFailed("Boom");
         service.recordForEvent(event, "");
-        verify(jdbc).update(anyString(), any(), any(), any(), any(), any());
+        verify(jdbc).update(anyString(), any(), any(), any(), eq("Processing failed"), any());
+        service.recordForEvent(event, null);
+        verify(jdbc, org.mockito.Mockito.times(2)).update(anyString(), any(), any(), any(), eq("Processing failed"), any());
+        service.recordForEvent(event, "Custom");
+        verify(jdbc).update(anyString(), any(), any(), any(), eq("Custom"), any());
 
-        service.recordBrokenMessage("bad-payload", null);
-        verify(failedRepo).saveAndFlush(any(FailedEvent.class));
+        service.recordBrokenMessage(null, null);
+        service.recordBrokenMessage("bad-payload", "   ");
+        service.recordBrokenMessage("bad-2", "Parse error");
+        ArgumentCaptor<FailedEvent> captor = ArgumentCaptor.forClass(FailedEvent.class);
+        verify(failedRepo, org.mockito.Mockito.times(3)).saveAndFlush(captor.capture());
+        assertThat(captor.getAllValues().get(0).getPayload()).isEmpty();
+        assertThat(captor.getAllValues().get(0).getReason()).isEqualTo("Malformed DLQ message");
+        assertThat(captor.getAllValues().get(1).getPayload()).isEqualTo("bad-payload");
+        assertThat(captor.getAllValues().get(1).getReason()).isEqualTo("Malformed DLQ message");
+        assertThat(captor.getAllValues().get(2).getReason()).isEqualTo("Parse error");
 
         FailedEvent row = new FailedEvent(10L, "billing", "evt-1", null, "Boom", now);
         when(failedRepo.findAllByOrderByFailedAtDescIdDesc(any(PageRequest.class)))
                 .thenReturn(new PageImpl<>(List.of(row)));
         PageResponse<FailedEventResponse> all = service.list(null, 0, 20);
         assertThat(all.items()).hasSize(1);
+        assertThat(service.list(null, 0, 1).items()).hasSize(1);
+        assertThat(service.list(null, 0, 100).items()).hasSize(1);
 
         when(failedRepo.findByStatusOrderByFailedAtDescIdDesc(any(), any(PageRequest.class)))
                 .thenReturn(new PageImpl<>(List.of(row)));

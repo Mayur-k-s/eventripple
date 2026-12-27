@@ -46,9 +46,12 @@ class NotificationServiceTest {
         PageResponse<NotificationResponse> all = service.list(null, 0, 20);
         assertThat(all.items()).hasSize(1);
         assertThat(all.items().get(0).eventSource()).isEqualTo("billing");
+        assertThat(service.list(null, 0, 1).items()).hasSize(1);
+        assertThat(service.list(null, 0, 100).items()).hasSize(1);
 
         PageResponse<NotificationResponse> filtered = service.list(NotificationStatus.PENDING, 0, 10);
         assertThat(filtered.items()).hasSize(1);
+        org.mockito.Mockito.verify(repo).findByStatusOrderByIdDesc(NotificationStatus.PENDING, PageRequest.of(0, 10));
 
         assertThatThrownBy(() -> service.list(null, -1, 10)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> service.list(null, 0, 0)).isInstanceOf(IllegalArgumentException.class);

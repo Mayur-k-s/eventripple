@@ -57,6 +57,11 @@ class FeedServiceTest {
 
         assertThat(page.items()).containsExactly(r1);
         assertThat(page.nextCursor()).isNull();
+
+        when(repo.findFeedPage(any(FeedFilter.class), eq(null), eq(2))).thenReturn(List.of(r1));
+        FeedPageResponse exactFit = service.getFeed(null, null, null, null, null, null, null, 1);
+        assertThat(exactFit.items()).containsExactly(r1);
+        assertThat(exactFit.nextCursor()).isNull();
     }
 
     @Test

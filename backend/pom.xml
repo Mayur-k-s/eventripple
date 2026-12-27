@@ -165,7 +165,12 @@
                                         <limit>
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
-                                            <minimum>0.80</minimum>
+                                            <minimum>0.95</minimum>
+                                        </limit>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.90</minimum>
                                         </limit>
                                     </limits>
                                 </rule>
@@ -206,7 +211,7 @@
                         <param>*ComparisonTest</param>
                         <param>com.eventripple.activityfeed.ArchitectureTest</param>
                     </excludedTestClasses>
-                    <mutationThreshold>60</mutationThreshold>
+                    <mutationThreshold>85</mutationThreshold>
                     <outputFormats>
                         <outputFormat>XML</outputFormat>
                         <outputFormat>HTML</outputFormat>
