@@ -10,7 +10,6 @@ import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -48,7 +47,7 @@ public class SecurityConfig {
         boolean isDev = environment.acceptsProfiles(Profiles.of("dev"));
 
         http
-                .csrf(AbstractHttpConfigurer::disable)
+                .csrf(csrf -> csrf.disable())
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> {
@@ -63,6 +62,7 @@ public class SecurityConfig {
                     auth.requestMatchers(HttpMethod.POST, "/api/feed-templates").hasRole("ADMIN");
                     auth.requestMatchers(HttpMethod.PUT, "/api/feed-templates/**").hasRole("ADMIN");
                     auth.requestMatchers(HttpMethod.DELETE, "/api/feed-templates/**").hasRole("ADMIN");
+                    auth.requestMatchers(HttpMethod.POST, "/api/failed-events/*/replay").hasRole("ADMIN");
                     auth.requestMatchers("/api/**").authenticated();
                     auth.anyRequest().authenticated();
                 })

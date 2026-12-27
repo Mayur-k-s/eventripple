@@ -51,12 +51,10 @@ public class EventIdHasher {
     }
 
     public boolean jsonEquals(JsonNode left, JsonNode right) {
-        boolean leftNull = left == null || left.isNull();
-        boolean rightNull = right == null || right.isNull();
-        if (leftNull && rightNull) {
-            return true;
+        if (left == null || left.isNull()) {
+            return right == null || right.isNull();
         }
-        if (leftNull || rightNull) {
+        if (right == null || right.isNull()) {
             return false;
         }
         if (left.isObject() && right.isObject()) {

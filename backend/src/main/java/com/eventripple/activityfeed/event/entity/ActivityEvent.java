@@ -149,4 +149,10 @@ public class ActivityEvent {
         this.status = EventStatus.FAILED;
         this.failureReason = failureReason;
     }
+
+    public void resetForReplay() {
+        this.status = EventStatus.RECEIVED;
+        this.attempts = 0;
+        this.failureReason = null;
+    }
 }

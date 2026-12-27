@@ -1,0 +1,21 @@
+FROM eclipse-temurin:25-jdk AS build
+WORKDIR /app
+
+COPY mvnw pom.xml ./
+COPY .mvn .mvn
+RUN chmod +x mvnw && ./mvnw -q dependency:go-offline
+
+COPY src src
+RUN ./mvnw -q -DskipTests package
+
+FROM eclipse-temurin:25-jre
+RUN groupadd --system eventripple && useradd --system --gid eventripple eventripple
+WORKDIR /app
+COPY --from=build /app/target/activity-feed-*.jar app.jar
+USER eventripple
+
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=5 \
+  CMD curl -fsS http://127.0.0.1:8080/actuator/health/readiness || exit 1
+
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

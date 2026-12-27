@@ -90,7 +90,7 @@ public class ProducerOutboxSender {
     }
 
     private boolean dispatchRow(ClaimedOutbox row) {
-        try (var ignored = MDC.putCloseable("eventId", row.eventId())) {
+        try (var _ = MDC.putCloseable("eventId", row.eventId())) {
             SendOutcome outcome = aggregatorClient.postEvent(row.payload());
             return recordOutcome(row, outcome);
         }
@@ -99,7 +99,7 @@ public class ProducerOutboxSender {
     private boolean recordOutcome(ClaimedOutbox row, SendOutcome outcome) {
         int newAttempts = row.attempts() + 1;
         return switch (outcome) {
-            case Sent s -> {
+            case Sent _ -> {
                 markSent(row.id(), newAttempts);
                 yield true;
             }

@@ -5,6 +5,8 @@ import com.eventripple.activityfeed.feed.dto.FeedPageResponse;
 import com.eventripple.activityfeed.feed.dto.FeedUpdatesResponse;
 import com.eventripple.activityfeed.feed.service.FeedService;
 import com.eventripple.activityfeed.feed.stream.FeedStreamRegistry;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.MediaType;
@@ -18,6 +20,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
 @RequestMapping("/api/feed")
+@Tag(name = "Feed", description = "Keyset-paged feed queries, updates catch-up, facets, and live SSE stream")
 public class FeedController {
 
     private final FeedService feedService;
@@ -29,6 +32,7 @@ public class FeedController {
     }
 
     @GetMapping
+    @Operation(summary = "List feed items", description = "Keyset cursor paging on (occurred_at, id). Pass actorId OR actor (not both). Limit default 50, max 100.")
     public FeedPageResponse getFeed(
             @RequestParam(required = false) String type,
             @RequestParam(required = false) String source,
@@ -43,6 +47,7 @@ public class FeedController {
     }
 
     @GetMapping("/updates")
+    @Operation(summary = "Fetch feed updates since watermark", description = "Returns items with id > since immediately; returned watermark lags by 5 seconds to catch late commits. Clients deduplicate by id.")
     public FeedUpdatesResponse getUpdates(
             @RequestParam long since,
             @RequestParam(required = false) String type,
@@ -57,11 +62,13 @@ public class FeedController {
     }
 
     @GetMapping("/facets")
+    @Operation(summary = "List filter facets", description = "Returns known types, sources, and actors (with optional display labels) from feed_facet.")
     public FeedFacetsResponse getFacets() {
         return feedService.getFacets();
     }
 
     @GetMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @Operation(summary = "Stream live feed items (SSE)", description = "Authorization header only (token query params rejected). 25s heartbeat. On reconnect call GET /api/feed/updates with your last watermark.")
     public SseEmitter streamFeed(
             HttpServletRequest request,
             HttpServletResponse response,

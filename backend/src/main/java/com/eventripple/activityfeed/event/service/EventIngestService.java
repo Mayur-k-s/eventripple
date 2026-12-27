@@ -91,7 +91,7 @@ public class EventIngestService {
                         normalizedData
                 );
 
-        try (var ignored = MDC.putCloseable("eventId", externalId)) {
+        try (var _ = MDC.putCloseable("eventId", externalId)) {
             for (int attempt = 1; attempt <= MAX_DEADLOCK_ATTEMPTS; attempt++) {
                 try {
                     ActivityEvent saved = writeTx.execute(status -> {

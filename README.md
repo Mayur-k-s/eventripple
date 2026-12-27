@@ -6,7 +6,13 @@ This repository currently contains the backend skeleton (Spring Boot 4.2.1, Java
 
 ## Prerequisites
 
-- Java 25 (Temurin). If your default shell JDK is different, prefix `./mvnw` commands with `JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home` (or your Temurin 25 path).
+- Java 25 (Temurin). Check your active JDK with `java -version`. If it is not 25, set `JAVA_HOME` in your shell before running `./mvnw`:
+
+  ```bash
+  export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home
+  export PATH="$JAVA_HOME/bin:$PATH"
+  ```
+
 - Docker with Docker Compose (for local services and Testcontainers integration tests)
 
 ## Environment setup
@@ -23,13 +29,21 @@ If any default host port (`SERVER_PORT`, `DB_PORT`, `RABBITMQ_PORT`, or `RABBITM
 
 ## Start
 
-1. Start MySQL and RabbitMQ from the repository root:
+1. Check that port `8081` (or your `SERVER_PORT` in `.env`) is free:
+
+   ```bash
+   lsof -iTCP:8081 -sTCP:LISTEN -n -P
+   ```
+
+   If a process is listed, stop it or change `SERVER_PORT` in `.env`.
+
+2. Start MySQL and RabbitMQ from the repository root:
 
    ```bash
    docker compose up -d --wait
    ```
 
-2. Start the backend from `backend/` with the `dev` profile:
+3. Start the backend from `backend/` with the `dev` profile:
 
    ```bash
    cd backend
@@ -94,14 +108,31 @@ curl -i http://localhost:${SERVER_PORT}/actuator/health/readiness
 
 ## Test
 
-Run the build and Testcontainers integration test from `backend/`:
+Run the build, Testcontainers integration tests, ArchUnit layer rules, and JaCoCo line-coverage gate (≥ 80%) from `backend/`:
 
 ```bash
 cd backend
 ./mvnw clean verify
 ```
 
+Run PIT mutation testing on services (≥ 60% threshold):
+
+```bash
+cd backend
+./mvnw org.pitest:pitest-maven:mutationCoverage
+```
+
 Docker must be running so Testcontainers can start `mysql:8.4.13.1` and `rabbitmq:4.4.2-management`.
+
+## Multi-instance stack (Nginx + 2 app instances)
+
+Run two backend instances behind Nginx (with SSE buffering disabled on `/api/feed/stream` and rate limiting on `/api/events`):
+
+```bash
+docker compose --profile full up -d --build
+```
+
+See [docs/deployment-plan.md](docs/deployment-plan.md) for the AWS deployment, migration, rolling update, and rollback plan.
 
 ## Stop
 

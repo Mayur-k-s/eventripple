@@ -46,16 +46,16 @@ public class EventRippleMetrics {
                 .description("Messages in DLQ and DLQ parking queue")
                 .register(registry);
 
-        Gauge.builder("eventripple.outbox.backlog", this, EventRippleMetrics::outboxBacklog)
+        Gauge.builder("eventripple.outbox.backlog", this, m -> m.outboxBacklog())
                 .description("Unpublished outbox row count")
                 .register(registry);
 
-        Gauge.builder("eventripple.outbox.oldest.age.seconds", this, EventRippleMetrics::outboxOldestPendingAgeSeconds)
+        Gauge.builder("eventripple.outbox.oldest.age.seconds", this, m -> m.outboxOldestPendingAgeSeconds())
                 .description("Age in seconds of the oldest unpublished outbox row")
                 .register(registry);
 
         Gauge.builder("eventripple.notifications.oldest.age.seconds", this,
-                        EventRippleMetrics::notificationOldestPendingAgeSeconds)
+                        m -> m.notificationOldestPendingAgeSeconds())
                 .description("Age in seconds of the oldest pending notification delivery")
                 .register(registry);
 

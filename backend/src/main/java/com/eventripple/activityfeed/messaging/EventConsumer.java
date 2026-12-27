@@ -49,7 +49,7 @@ public class EventConsumer {
             return;
         }
 
-        try (var ignored = MDC.putCloseable("eventId", Long.toString(eventId))) {
+        try (var _ = MDC.putCloseable("eventId", Long.toString(eventId))) {
             try {
                 eventRenderService.process(eventId);
                 channel.basicAck(deliveryTag, false);

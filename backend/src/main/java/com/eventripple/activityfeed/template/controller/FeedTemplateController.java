@@ -7,6 +7,8 @@ import com.eventripple.activityfeed.template.dto.FeedTemplateUpdateRequest;
 import com.eventripple.activityfeed.template.dto.TemplatePreviewRequest;
 import com.eventripple.activityfeed.template.dto.TemplatePreviewResponse;
 import com.eventripple.activityfeed.template.service.FeedTemplateService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/feed-templates")
+@Tag(name = "Templates", description = "Feed rendering templates with optimistic locking and preview")
 public class FeedTemplateController {
 
     private final FeedTemplateService service;
@@ -31,6 +34,7 @@ public class FeedTemplateController {
     }
 
     @GetMapping
+    @Operation(summary = "List feed templates")
     public PageResponse<FeedTemplateResponse> list(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
@@ -39,16 +43,19 @@ public class FeedTemplateController {
     }
 
     @PostMapping
+    @Operation(summary = "Create feed template (ADMIN only)")
     public ResponseEntity<FeedTemplateResponse> create(@Valid @RequestBody FeedTemplateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.create(request));
     }
 
     @GetMapping("/{id}")
+    @Operation(summary = "Get feed template by id")
     public FeedTemplateResponse get(@PathVariable long id) {
         return service.get(id);
     }
 
     @PutMapping("/{id}")
+    @Operation(summary = "Update feed template (ADMIN only, optimistic lock via version)")
     public FeedTemplateResponse update(
             @PathVariable long id,
             @Valid @RequestBody FeedTemplateUpdateRequest request
@@ -57,12 +64,14 @@ public class FeedTemplateController {
     }
 
     @DeleteMapping("/{id}")
+    @Operation(summary = "Delete feed template (ADMIN only)")
     public ResponseEntity<Void> delete(@PathVariable long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{id}/preview")
+    @Operation(summary = "Preview rendered output for a template")
     public TemplatePreviewResponse preview(
             @PathVariable long id,
             @Valid @RequestBody TemplatePreviewRequest request

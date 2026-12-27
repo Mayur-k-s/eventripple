@@ -126,6 +126,7 @@ class Phase4ReliabilityIntegrationTest {
     @BeforeEach
     void cleanState() {
         reset(amqpAdmin);
+        jdbcTemplate.update("DELETE FROM failed_event");
         jdbcTemplate.update("DELETE FROM notification_delivery");
         jdbcTemplate.update("DELETE FROM outbox");
         jdbcTemplate.update("DELETE FROM feed_item");

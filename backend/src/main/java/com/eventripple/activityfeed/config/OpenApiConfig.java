@@ -18,6 +18,7 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(new Info()
                         .title("EventRipple Activity Feed API")
+                        .description("Ingest activity events, browse filtered keyset-paged feeds, stream live updates over SSE, manage feed templates, inspect Slack deliveries, and replay failed events.")
                         .version("v1"))
                 .addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME_NAME))
                 .components(new Components().addSecuritySchemes(

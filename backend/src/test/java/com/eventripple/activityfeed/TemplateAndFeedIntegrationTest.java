@@ -330,11 +330,13 @@ class TemplateAndFeedIntegrationTest {
         // Feed query count constant: 1 watermark + 1 page query
         clearInvocations(namedParameterJdbcTemplate);
         assertThat(send("GET", "/api/feed?limit=1", null).statusCode()).isEqualTo(200);
-        verify(namedParameterJdbcTemplate, times(2)).query(anyString(), any(SqlParameterSource.class), any(RowMapper.class));
+        verify(namedParameterJdbcTemplate, times(2)).query(
+                anyString(), any(SqlParameterSource.class), org.mockito.ArgumentMatchers.<RowMapper<Object>>any());
 
         clearInvocations(namedParameterJdbcTemplate);
         assertThat(send("GET", "/api/feed?limit=10", null).statusCode()).isEqualTo(200);
-        verify(namedParameterJdbcTemplate, times(2)).query(anyString(), any(SqlParameterSource.class), any(RowMapper.class));
+        verify(namedParameterJdbcTemplate, times(2)).query(
+                anyString(), any(SqlParameterSource.class), org.mockito.ArgumentMatchers.<RowMapper<Object>>any());
 
         // Template list Hibernate prepared statements constant regardless of page size
         Statistics stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();

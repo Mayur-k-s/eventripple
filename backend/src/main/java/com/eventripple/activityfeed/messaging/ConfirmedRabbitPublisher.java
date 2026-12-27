@@ -63,10 +63,49 @@ public class ConfirmedRabbitPublisher {
         }
     }
 
+    public CorrelationData sendAsyncRaw(
+            String exchange,
+            String routingKey,
+            byte[] body,
+            String contentType,
+            String headerName,
+            Object headerValue
+    ) {
+        var builder = MessageBuilder
+                .withBody(body)
+                .setContentType(contentType != null ? contentType : MessageProperties.CONTENT_TYPE_TEXT_PLAIN)
+                .setDeliveryMode(MessageDeliveryMode.PERSISTENT);
+        if (headerName != null && headerValue != null) {
+            builder.setHeader(headerName, headerValue);
+        }
+        CorrelationData correlationData = new CorrelationData(UUID.randomUUID().toString());
+        rabbitTemplate.send(exchange, routingKey, builder.build(), correlationData);
+        return correlationData;
+    }
+
     public boolean publishRawAndConfirm(String exchange, String routingKey, byte[] body, String contentType) {
         long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(properties.getConfirmTimeoutMs());
         try {
             CorrelationData correlationData = sendAsyncRaw(exchange, routingKey, body, contentType);
+            return awaitConfirm(correlationData, deadlineNanos);
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    public boolean publishRawAndConfirmWithHeader(
+            String exchange,
+            String routingKey,
+            byte[] body,
+            String contentType,
+            String headerName,
+            Object headerValue
+    ) {
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(properties.getConfirmTimeoutMs());
+        try {
+            CorrelationData correlationData = sendAsyncRaw(
+                    exchange, routingKey, body, contentType, headerName, headerValue
+            );
             return awaitConfirm(correlationData, deadlineNanos);
         } catch (Exception ex) {
             return false;

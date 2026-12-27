@@ -59,7 +59,7 @@ public class RecordService {
         String eventId = source + "-" + UUID.randomUUID();
         String dataJson = request.data() == null ? null : objectMapper.writeValueAsString(request.data());
 
-        try (var ignored = MDC.putCloseable("eventId", eventId)) {
+        try (var _ = MDC.putCloseable("eventId", eventId)) {
             BusinessRecord record = recordRepository.saveAndFlush(
                     recordMapper.toEntity(source, request, dataJson, occurredAt, now)
             );

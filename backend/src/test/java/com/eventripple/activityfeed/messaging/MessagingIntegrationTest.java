@@ -33,7 +33,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -96,6 +95,7 @@ class MessagingIntegrationTest {
     @BeforeEach
     void cleanState() {
         reset(confirmedRabbitPublisher, feedTemplateRepository);
+        jdbcTemplate.update("DELETE FROM failed_event");
         jdbcTemplate.update("DELETE FROM notification_delivery");
         jdbcTemplate.update("DELETE FROM outbox");
         jdbcTemplate.update("DELETE FROM feed_item");

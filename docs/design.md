@@ -151,9 +151,9 @@ erDiagram
 | feed\_template | id, event\_type, template, icon, notable, version, updated\_at | UNIQUE event\_type; version for optimistic locking |
 | notification\_delivery | id, event\_id, message, status (PENDING, SENT, FAILED), attempts, next\_attempt\_at, last\_error, sent\_at | UNIQUE event\_id, one post per event; (status, next\_attempt\_at) to claim due rows |
 | feed\_facet | kind, value, label | PK (kind, value); fills filter dropdowns (with optional display label, e.g. actor name) without SELECT DISTINCT over 10 lakh rows |
-| failed\_event *(planned, new migration)* | id, event\_id (nullable FK → activity\_event.id), source (nullable), external\_id (nullable), payload TEXT, reason VARCHAR(1000), status (FAILED, REPLAYED), failed\_at DATETIME(3), replayed\_at DATETIME(3) NULL | PK id; INDEX (status, failed\_at); stores DLQ entries for listing and replay, including broken/malformed messages with `event_id = NULL` and raw `payload` text |
+| failed\_event *(built — Phase 8, V8)* | id, event\_id (nullable FK → activity\_event.id), source (nullable), external\_id (nullable), payload TEXT, reason VARCHAR(1000), status (FAILED, REPLAYED), failed\_at DATETIME(3), replayed\_at DATETIME(3) NULL | PK id; UNIQUE (event\_id); CHECK (status IN ('FAILED', 'REPLAYED')); INDEX (status, failed\_at); stores DLQ entries for listing and replay, including broken/malformed messages with `event_id = NULL` and raw `payload` text |
 
-**How `failed_event` relates to `activity_event.status = FAILED` *(planned)*.** When a valid `activity_event` exhausts 4 processing attempts, `activity_event.status` is set to `FAILED` (with sanitized `failure_reason`, no payload) **and** a `failed_event` row is recorded referencing `event_id` (plus `source`, `external_id`, `reason`). When a broken or unparseable message reaches the DLQ with no matching `activity_event` row, it is stored in `failed_event` with `event_id = NULL` and raw `payload` text (using `TEXT` so malformed input never fails JSON parsing). Replaying a row resets the linked `activity_event` to `RECEIVED` / `attempts = 0` (when `event_id` is non-null) or republishes `payload` to `eventripple.events.work`, waits for publisher confirm, and marks `failed_event.status = REPLAYED`; if it fails again, it returns to `FAILED`.
+**How `failed_event` relates to `activity_event.status = FAILED` *(built — Phase 8)*.** When a valid `activity_event` exhausts 4 processing attempts or hits the RabbitMQ delivery limit, `activity_event.status` is set to `FAILED` (with sanitized `failure_reason`, no payload) **and** a single `failed_event` row is upserted referencing `event_id` (plus `source`, `external_id`, `reason`). When a broken or unparseable message reaches the DLQ with no matching `activity_event` row, it is stored in `failed_event` with `event_id = NULL` and raw `payload` text (using `TEXT` so malformed input never fails JSON parsing). Replaying a row (`POST /api/failed-events/{id}/replay`, ADMIN only) locks `failed_event` and `activity_event`, resets `status = RECEIVED` / `attempts = 0`, inserts a new `outbox` row, and marks `failed_event.status = REPLAYED` in one transaction (`409` for broken messages or duplicate replay clicks); if a replayed event fails again, its existing row flips back to `FAILED` (`replayed_at = NULL`).
 
 **Collation.** `source`, `external_id`, `actor_id`, `type`, `event_type` and `feed_facet.value` use `utf8mb4_0900_bin` (case-sensitive) consistently across tables.
 
@@ -185,10 +185,10 @@ At 10 lakh rows the indexes give the speed, not the partitions. Partitions help 
 | GET /api/events/{id} | none | 200 event, status, failure reason | 401, 404 |
 | GET /api/feed | type, source, actor, actorId, from, to, cursor, limit (50, max 100) | 200 {items, nextCursor, watermark} | 400, 401 |
 | GET /api/feed/updates | since, same filters | 200 {items, watermark, hasMore} | 400, 401 |
-| GET /api/feed/stream *(planned)* | none | 200, text/event-stream (25 s heartbeat, no proxy buffering) | 401 |
+| GET /api/feed/stream *(built — Phase 6)* | none | 200, text/event-stream (25 s heartbeat, no proxy buffering) | 400, 401, 503 |
 | GET /api/feed/facets | none | 200 {types, sources, actors} (actors include optional `label` from `feed_facet.label`) | 401 |
-| GET /api/failed-events *(planned)* | page, size | 200 page | 401 |
-| POST /api/failed-events/{id}/replay *(planned, admin only)* | none | 202 | 401, 403, 404, 503 |
+| GET /api/failed-events *(built — Phase 8)* | status?, page, size | 200 page (no `payload`) | 400, 401 |
+| POST /api/failed-events/{id}/replay *(built — Phase 8, admin only)* | none | 202 {id, eventId, status} | 401, 403, 404, 409 |
 | GET /api/feed-templates | page, size | 200 page | 401 |
 | POST /api/feed-templates | eventType, template, icon, notable | 201 template | 400, 401, 403, 409 duplicate type |
 | GET /api/feed-templates/{id} | none | 200 template | 401, 404 |
@@ -210,8 +210,8 @@ Extras add GET /api/notifications.
 
 - The relay claims unpublished rows with FOR UPDATE SKIP LOCKED, so two instances do not take the same rows, and marks them published only after RabbitMQ confirms.
 - Queues are durable, messages persistent. The worker allows 4 total attempts, using durable TTL retry queues for delays of 5s, 30s, and 2m (no in-memory retry and no instant requeue except when retry/DLQ publish is unconfirmed). After the 4th failure it marks the event FAILED with a sanitized reason (no payload) and dead-letters the message.
-- **Quorum queues and safe dead-lettering *(planned)*.** Migrate `eventripple.events.work`, `eventripple.events.retry.{1,2,3}`, and `eventripple.events.dlq` to durable **quorum** queues, add `x-delivery-limit: 5` on `eventripple.events.work` so poison messages that crash consumers are dead-lettered, and configure at-least-once dead-lettering (`x-dead-letter-strategy: at-least-once` with `x-overflow: reject-publish`) on the retry queues. *Operational note:* RabbitMQ cannot convert classic queues to quorum queues in place — existing classic queues must be drained, deleted, and redeclared.
-- A sweeper *(planned)* re-queues events still RECEIVED after 5 minutes.
+- **Quorum queues and safe dead-lettering *(built — Phase 4)*.** `eventripple.events.work`, `eventripple.events.retry.{1,2,3}`, `eventripple.events.dlq`, `eventripple.events.dlq.parking`, and `eventripple.events.dlq.retry` are durable **quorum** queues. `eventripple.events.work` sets `x-delivery-limit: 5` so poison messages are dead-lettered; `dlq` and `dlq.parking` set `x-delivery-limit: -1` so dead-lettered messages are never dropped; `work`, retry queues, and `dlq.retry` use `x-dead-letter-strategy: at-least-once` with `x-overflow: reject-publish`.
+- **Sweeper *(built — Phase 4)*.** `UnprocessedEventSweeper` re-queues events still `RECEIVED` after 5 minutes, skipping while `work` has waiting messages, unpublished outbox rows exist, or recent outbox rows exist.
 
 ### Slack
 
@@ -408,11 +408,11 @@ Keyboard use, a visible navy focus ring, labelled inputs and politely announced 
 
 **Three sample apps *(backends built — Phase 7; split into multi-module `sample-apps/` during refactor; React UIs planned)*.** Maven multi-module project (`sample-apps/`): shared library `producer-core` plus thin apps `billing-app` (`8091`), `crm-app` (`8092`), and `support-app` (`8093`) bound to `127.0.0.1`, each with its own main class, app-specific environment variables (ignoring backend `SERVER_PORT`/`DB_NAME`/`DB_USER`/`DB_PASSWORD`), MySQL schema (`sample_billing`, `sample_crm`, `sample_support`), scoped database user, transactional outbox (`FOR UPDATE SKIP LOCKED` in `READ COMMITTED`, connect/read timeouts safely below lease, stable `event_id` per row), exact `BigDecimal` JSON handling, and service JWT. Only `400`, `403`, and `413` become `FAILED`; `401`, `429` (`Retry-After`), `5xx`, network errors, and unexpected statuses retry indefinitely at capped exponential backoff with no max attempts.
 
-**Observability *(planned)*.** Include the sender `event_id` / `external_id` in MDC on every log line so one event can be traced across API, relay, worker, and Slack sender. Export metrics for queue depth, DLQ count, outbox backlog, oldest unpublished age, processing failures, and Slack failures; alert when the DLQ is non-empty or backlog keeps growing.
+**Observability *(built — Phase 4)*.** Sender `event_id` / `external_id` is attached to MDC across API, relay, worker, DLQ consumer, and Slack sender logs. Micrometer exports queue depth (`AmqpAdmin`), DLQ count, outbox backlog, oldest pending outbox/notification ages, processing failures, dead-letter count, notification failures, and sweeper requeues on `/actuator/metrics/**` (ADMIN only).
 
-**Local.** docker-compose starts mysql, rabbitmq, a webhook mock, two app instances and nginx. Jenkins and SonarQube sit in a separate compose profile.
+**Local.** `docker-compose.yml` starts `mysql` and `rabbitmq` by default, and adds `app1`, `app2`, and `nginx` (`profiles: ["full"]`) with SSE buffering disabled and ingest rate limiting. See [deployment-plan.md](deployment-plan.md) for the AWS plan, rolling deployments, and rollback procedure.
 
-**Pipeline.** Build, unit tests, integration tests, JaCoCo, PIT, Sonar gate, frontend tests, E2E, image build.
+**Pipeline (`Jenkinsfile`).** Checkout, Verify Backend & JaCoCo >= 80% line gate, PIT Mutation Tests >= 60%, Verify Sample Apps, SonarQube Analysis (when `SONAR_HOST_URL` & `SONAR_TOKEN` are set), Docker Build.
 
 **AWS plan.** CloudFront and S3 for the UI; an Application Load Balancer (in place of Nginx) to ECS Fargate; RDS MySQL Multi-AZ; Amazon MQ for RabbitMQ; Secrets Manager; ECR; CloudWatch. Deploy by rolling update. Roll back to the previous task definition; keep migrations backward compatible so the old version still runs. Keep dev, staging and prod settings in separate Spring profiles.
 

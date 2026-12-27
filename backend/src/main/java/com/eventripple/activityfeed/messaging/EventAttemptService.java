@@ -4,6 +4,7 @@ import com.eventripple.activityfeed.config.MessagingProperties;
 import com.eventripple.activityfeed.event.entity.ActivityEvent;
 import com.eventripple.activityfeed.event.entity.EventStatus;
 import com.eventripple.activityfeed.event.repository.ActivityEventRepository;
+import com.eventripple.activityfeed.failedevent.service.FailedEventService;
 import com.eventripple.activityfeed.template.render.TemplateRenderer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -15,13 +16,16 @@ public class EventAttemptService {
     private static final int MAX_FAILURE_REASON_LENGTH = 1000;
 
     private final ActivityEventRepository activityEventRepository;
+    private final FailedEventService failedEventService;
     private final MessagingProperties properties;
 
     public EventAttemptService(
             ActivityEventRepository activityEventRepository,
+            FailedEventService failedEventService,
             MessagingProperties properties
     ) {
         this.activityEventRepository = activityEventRepository;
+        this.failedEventService = failedEventService;
         this.properties = properties;
     }
 
@@ -38,7 +42,9 @@ public class EventAttemptService {
 
         int attempts = event.incrementAttempts();
         if (attempts >= properties.getMaxAttempts()) {
-            event.markFailed(sanitizeReason(error));
+            String reason = sanitizeReason(error);
+            event.markFailed(reason);
+            failedEventService.recordForEvent(event, reason);
             return new AttemptOutcome(attempts, true, false);
         }
         return new AttemptOutcome(attempts, false, false);

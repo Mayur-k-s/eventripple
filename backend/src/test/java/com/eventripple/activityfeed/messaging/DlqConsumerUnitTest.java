@@ -2,6 +2,7 @@ package com.eventripple.activityfeed.messaging;
 
 import com.eventripple.activityfeed.config.RabbitConfig;
 import com.eventripple.activityfeed.event.repository.ActivityEventRepository;
+import com.eventripple.activityfeed.failedevent.service.FailedEventService;
 import com.eventripple.activityfeed.observability.EventRippleMetrics;
 import com.rabbitmq.client.Channel;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ class DlqConsumerUnitTest {
     @Test
     void whenDatabaseFailsSendsToDelayedDlqRetryInsteadOfTightRequeue() throws Exception {
         ActivityEventRepository repo = mock(ActivityEventRepository.class);
+        FailedEventService failedEventService = mock(FailedEventService.class);
         ConfirmedRabbitPublisher publisher = mock(ConfirmedRabbitPublisher.class);
         EventRippleMetrics metrics = mock(EventRippleMetrics.class);
         PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
@@ -39,7 +41,7 @@ class DlqConsumerUnitTest {
                 any()
         )).thenReturn(true);
 
-        DlqConsumer consumer = new DlqConsumer(repo, publisher, metrics, txManager);
+        DlqConsumer consumer = new DlqConsumer(repo, failedEventService, publisher, metrics, txManager);
         MessageProperties props = new MessageProperties();
         props.setDeliveryTag(5L);
         props.setContentType(MessageProperties.CONTENT_TYPE_TEXT_PLAIN);
@@ -58,8 +60,9 @@ class DlqConsumerUnitTest {
     }
 
     @Test
-    void whenParkingPublishFailsSendsToDelayedDlqRetryInsteadOfTightRequeue() throws Exception {
+    void whenParkingPublishFailsForBrokenMessageSetsRecordedHeaderAndDelaysRetry() throws Exception {
         ActivityEventRepository repo = mock(ActivityEventRepository.class);
+        FailedEventService failedEventService = mock(FailedEventService.class);
         ConfirmedRabbitPublisher publisher = mock(ConfirmedRabbitPublisher.class);
         EventRippleMetrics metrics = mock(EventRippleMetrics.class);
         PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
@@ -71,14 +74,16 @@ class DlqConsumerUnitTest {
                 any(),
                 any()
         )).thenReturn(false);
-        when(publisher.publishRawAndConfirm(
+        when(publisher.publishRawAndConfirmWithHeader(
                 eq(RabbitConfig.DLX_EXCHANGE),
                 eq(RabbitConfig.DLQ_RETRY_ROUTING_KEY),
                 any(),
-                any()
+                any(),
+                eq(DlqConsumer.RECORDED_HEADER),
+                eq(Boolean.TRUE)
         )).thenReturn(true);
 
-        DlqConsumer consumer = new DlqConsumer(repo, publisher, metrics, txManager);
+        DlqConsumer consumer = new DlqConsumer(repo, failedEventService, publisher, metrics, txManager);
         MessageProperties props = new MessageProperties();
         props.setDeliveryTag(9L);
         props.setContentType(MessageProperties.CONTENT_TYPE_TEXT_PLAIN);
@@ -86,13 +91,45 @@ class DlqConsumerUnitTest {
 
         consumer.onDeadLetter(msg, channel);
 
-        verify(publisher).publishRawAndConfirm(
+        verify(failedEventService).recordBrokenMessage("broken-not-an-id", DlqConsumer.BROKEN_MESSAGE_REASON);
+        verify(publisher).publishRawAndConfirmWithHeader(
                 eq(RabbitConfig.DLX_EXCHANGE),
                 eq(RabbitConfig.DLQ_RETRY_ROUTING_KEY),
                 any(),
-                eq(MessageProperties.CONTENT_TYPE_TEXT_PLAIN)
+                eq(MessageProperties.CONTENT_TYPE_TEXT_PLAIN),
+                eq(DlqConsumer.RECORDED_HEADER),
+                eq(Boolean.TRUE)
         );
         verify(channel).basicAck(9L, false);
         verify(channel, never()).basicNack(9L, false, true);
+    }
+
+    @Test
+    void whenBrokenMessageAlreadyRecordedDoesNotInsertDuplicateRow() throws Exception {
+        ActivityEventRepository repo = mock(ActivityEventRepository.class);
+        FailedEventService failedEventService = mock(FailedEventService.class);
+        ConfirmedRabbitPublisher publisher = mock(ConfirmedRabbitPublisher.class);
+        EventRippleMetrics metrics = mock(EventRippleMetrics.class);
+        PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+        Channel channel = mock(Channel.class);
+
+        when(publisher.publishRawAndConfirm(
+                eq(RabbitConfig.DLX_EXCHANGE),
+                eq(RabbitConfig.DLQ_PARKING_ROUTING_KEY),
+                any(),
+                any()
+        )).thenReturn(true);
+
+        DlqConsumer consumer = new DlqConsumer(repo, failedEventService, publisher, metrics, txManager);
+        MessageProperties props = new MessageProperties();
+        props.setDeliveryTag(12L);
+        props.setContentType(MessageProperties.CONTENT_TYPE_TEXT_PLAIN);
+        props.setHeader(DlqConsumer.RECORDED_HEADER, Boolean.TRUE);
+        Message msg = new Message("broken-not-an-id".getBytes(StandardCharsets.UTF_8), props);
+
+        consumer.onDeadLetter(msg, channel);
+
+        verify(failedEventService, never()).recordBrokenMessage(any(), any());
+        verify(channel).basicAck(12L, false);
     }
 }

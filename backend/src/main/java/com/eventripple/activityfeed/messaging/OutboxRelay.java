@@ -99,7 +99,7 @@ public class OutboxRelay {
     private List<PendingConfirm> publishBatch(List<OutboxRow> rows) {
         List<PendingConfirm> pending = new ArrayList<>(rows.size());
         for (OutboxRow row : rows) {
-            try (var ignored = MDC.putCloseable("eventId", Long.toString(row.eventId()))) {
+            try (var _ = MDC.putCloseable("eventId", Long.toString(row.eventId()))) {
                 CorrelationData correlation = publisher.sendAsync(
                         RabbitConfig.EVENTS_EXCHANGE,
                         RabbitConfig.EVENTS_ROUTING_KEY,

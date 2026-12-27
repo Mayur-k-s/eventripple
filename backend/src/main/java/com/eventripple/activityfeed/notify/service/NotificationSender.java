@@ -71,7 +71,7 @@ public class NotificationSender {
         }
 
         // Network call happens strictly outside any database transaction.
-        try (var ignored = MDC.putCloseable("eventId", Long.toString(claimed.eventId()))) {
+        try (var _ = MDC.putCloseable("eventId", Long.toString(claimed.eventId()))) {
             try {
                 feedNotifier.send(claimed.message());
                 markSent(claimed.id(), claimed.attempts() + 1);
