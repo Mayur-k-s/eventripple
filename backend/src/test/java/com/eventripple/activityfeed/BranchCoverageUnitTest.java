@@ -196,11 +196,19 @@ class BranchCoverageUnitTest {
         assertThatThrownBy(() -> FeedCursor.decode(java.util.Base64.getUrlEncoder().withoutPadding()
                 .encodeToString("100:-5".getBytes(StandardCharsets.UTF_8))))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> FeedCursor.decode(java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("100:".getBytes(StandardCharsets.UTF_8))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> FeedCursor.decode(java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("100:2:3".getBytes(StandardCharsets.UTF_8))))
+                .isInstanceOf(IllegalArgumentException.class);
 
-        FeedFilter f = FeedFilter.fromParams("   ", "billing", null, "   ", null, null);
+        FeedFilter f = FeedFilter.fromParams("   ", "billing", null, "   ", "2026-12-27T09:00:00Z", "   ");
         assertThat(f.type()).isNull();
         assertThat(f.source()).isEqualTo("billing");
         assertThat(f.actor()).isNull();
+        assertThat(f.from()).isEqualTo(Instant.parse("2026-12-27T09:00:00Z"));
+        assertThat(f.to()).isNull();
 
         EventRequest nullDataReq = new EventRequest(null, "billing", "invoice.created", "   ", null, null, null, null);
         assertThat(nullDataReq.isDataObjectOrNull()).isTrue();

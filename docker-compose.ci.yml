@@ -1,0 +1,57 @@
+services:
+  sonarqube:
+    image: sonarqube:26.12.0.136340-community
+    restart: unless-stopped
+    environment:
+      SONAR_FORCEAUTHENTICATION: "true"
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    ports:
+      - "127.0.0.1:${SONAR_PORT:-9000}:9000"
+    volumes:
+      - sonar-data:/opt/sonarqube/data
+      - sonar-extensions:/opt/sonarqube/extensions
+      - sonar-logs:/opt/sonarqube/logs
+    mem_limit: 2560m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/api/system/status | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+
+  jenkins:
+    build:
+      context: .
+      dockerfile: ci/jenkins.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      sonarqube:
+        condition: service_healthy
+    group_add:
+      - "0"
+    environment:
+      CASC_JENKINS_CONFIG: /usr/share/jenkins/ref/casc.yaml
+      SONAR_HOST_URL: http://sonarqube:9000
+      TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
+    ports:
+      - "127.0.0.1:${JENKINS_PORT:-8085}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - jenkins-home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./ci/casc.yaml:/usr/share/jenkins/ref/casc.yaml:ro
+      - .:/workspace/eventripple:ro
+    mem_limit: 2048m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/login >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+
+volumes:
+  sonar-data:
+  sonar-extensions:
+  sonar-logs:
+  jenkins-home:

@@ -1,0 +1,6 @@
+git
+workflow-aggregator
+pipeline-stage-view
+sonar
+credentials-binding
+configuration-as-code
