@@ -10,17 +10,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 @Component
 public class TemplateRenderer {
 
     public static final String MISSING = "\u2014";
     public static final int MAX_RENDERED_LENGTH = 1000;
-
-    private static final Pattern PLACEHOLDER_PATTERN =
-            Pattern.compile("\\{\\{\\s*([^}|]+?)\\s*(?:\\|\\s*([^:}]+?)\\s*(?::\\s*([^}]+?)\\s*)?)?}}");
 
     private final ObjectMapper objectMapper;
     private final EventPathResolver pathResolver;
@@ -62,19 +57,62 @@ public class TemplateRenderer {
     }
 
     public String applyTemplate(String templateString, ActivityEvent event, JsonNode data) {
-        Matcher matcher = PLACEHOLDER_PATTERN.matcher(templateString);
-        StringBuilder out = new StringBuilder();
-        while (matcher.find()) {
-            String path = matcher.group(1).trim();
-            String formatterName = matcher.group(2) != null ? matcher.group(2).trim() : null;
-            String formatterArg = matcher.group(3) != null ? matcher.group(3).trim() : null;
-
-            Object raw = pathResolver.resolvePath(path, event, data);
-            String replacement = formatValue(raw, formatterName, formatterArg, event, data);
-            matcher.appendReplacement(out, Matcher.quoteReplacement(replacement));
+        int len = templateString.length();
+        int pos = 0;
+        StringBuilder out = new StringBuilder(len);
+        while (pos < len) {
+            int open = templateString.indexOf("{{", pos);
+            if (open < 0) {
+                out.append(templateString, pos, len);
+                break;
+            }
+            int close = templateString.indexOf("}}", open + 2);
+            if (close < 0) {
+                out.append(templateString, pos, len);
+                break;
+            }
+            PlaceholderSpec spec = parsePlaceholder(templateString.substring(open + 2, close));
+            if (spec == null) {
+                out.append(templateString, pos, open + 1);
+                pos = open + 1;
+                continue;
+            }
+            out.append(templateString, pos, open);
+            Object raw = pathResolver.resolvePath(spec.path(), event, data);
+            out.append(formatValue(raw, spec.formatterName(), spec.formatterArg(), event, data));
+            pos = close + 2;
         }
-        matcher.appendTail(out);
         return out.toString();
+    }
+
+    private PlaceholderSpec parsePlaceholder(String body) {
+        if (body.indexOf('}') >= 0) {
+            return null;
+        }
+        int pipe = body.indexOf('|');
+        if (pipe < 0) {
+            String path = body.trim();
+            return path.isEmpty() ? null : new PlaceholderSpec(path, null, null);
+        }
+        String path = body.substring(0, pipe).trim();
+        if (path.isEmpty()) {
+            return null;
+        }
+        String rest = body.substring(pipe + 1);
+        int colon = rest.indexOf(':');
+        if (colon < 0) {
+            String formatter = rest.trim();
+            return formatter.isEmpty() ? null : new PlaceholderSpec(path, formatter, null);
+        }
+        String formatter = rest.substring(0, colon).trim();
+        String arg = rest.substring(colon + 1).trim();
+        if (formatter.isEmpty() || arg.isEmpty()) {
+            return null;
+        }
+        return new PlaceholderSpec(path, formatter, arg);
+    }
+
+    private record PlaceholderSpec(String path, String formatterName, String formatterArg) {
     }
 
     public static String truncate(String text, int maxChars) {

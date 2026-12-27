@@ -1,5 +1,6 @@
 package com.eventripple.activityfeed.event.dto;
 
+import com.eventripple.activityfeed.common.ValidEventType;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
@@ -16,7 +17,7 @@ import java.time.format.DateTimeParseException;
 public record EventRequest(
         @Schema(example = "evt-inv-104", description = "Optional sender event id (SHA-256 derived if omitted)")
         @Size(max = 128, message = "must be at most 128 characters")
-        @Pattern(regexp = "^.*\\S.*$", message = "must not be blank when provided")
+        @Pattern(regexp = "^[ \\t\\x0B\\f]*\\S[^\\r\\n\\u0085\\u2028\\u2029]*$", message = "must not be blank when provided")
         String id,
 
         @Schema(example = "billing")
@@ -27,10 +28,7 @@ public record EventRequest(
         @Schema(example = "invoice.created")
         @NotBlank(message = "is required")
         @Size(max = 100, message = "must be at most 100 characters")
-        @Pattern(
-                regexp = "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
-                message = "must be lowercase dotted segments such as invoice.created or ticket.status_changed"
-        )
+        @ValidEventType
         String type,
 
         @Schema(example = "2026-12-27T15:30:00.123+05:30")
