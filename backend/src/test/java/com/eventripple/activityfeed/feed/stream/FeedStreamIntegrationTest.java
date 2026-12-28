@@ -316,7 +316,7 @@ class FeedStreamIntegrationTest {
                         "eventripple.sse.max-connections=3",
                         "JWT_SECRET=" + JWT_SECRET
                 )
-                .run();
+                .run("--server.port=0");
     }
 
     private long insertEvent(String source, String externalId, String type, String subject) {
