@@ -20,64 +20,45 @@ pipeline {
 
         stage('Commit Message Format') {
             steps {
-                sh './scripts/ci/check-commit-message.sh'
+                sh './ci/scripts/check-commit-message.sh'
             }
         }
 
         stage('Unchanged Flyway Files') {
             steps {
-                sh './scripts/ci/check-flyway.sh'
+                sh './ci/scripts/check-flyway.sh'
             }
         }
 
         stage('Gitleaks Secret Scan') {
             steps {
-                sh './scripts/ci/run-gitleaks.sh "${BUILD_NUMBER}"'
+                sh './ci/scripts/run-gitleaks.sh "${BUILD_NUMBER}"'
             }
         }
 
         stage('Maven Enforcer') {
             steps {
-                dir('backend') {
-                    sh './mvnw -B enforcer:enforce'
-                }
-                dir('sample-apps') {
-                    sh './mvnw -B enforcer:enforce'
-                }
+                sh './ci/scripts/check-versions.sh all'
             }
         }
 
         stage('Tests & JaCoCo Gate') {
             steps {
-                dir('backend') {
-                    sh './mvnw -B clean verify'
-                }
-                dir('sample-apps') {
-                    sh './mvnw -B clean verify'
-                }
+                sh './ci/scripts/run-backend-tests.sh'
+                sh './ci/scripts/run-sample-apps-tests.sh'
             }
         }
 
         stage('PIT Mutation Tests') {
             steps {
-                dir('backend') {
-                    sh './mvnw -B org.pitest:pitest-maven:mutationCoverage'
-                }
+                sh './ci/scripts/run-pit.sh'
             }
         }
 
         stage('SonarQube Analysis & Quality Gate') {
             steps {
                 withSonarQubeEnv('sonarqube') {
-                    dir('backend') {
-                        sh '''
-                            set +x
-                            ./mvnw -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar \
-                                -Dsonar.projectKey=eventripple-backend \
-                                -Dsonar.projectName="EventRipple Backend" \
-                                -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
-                        '''
-                    }
+                    sh './ci/scripts/run-sonar.sh'
                 }
                 timeout(time: 5, unit: 'MINUTES') {
                     waitForQualityGate abortPipeline: true
@@ -87,19 +68,19 @@ pipeline {
 
         stage('Docker Build') {
             steps {
-                sh 'docker build -t "${BACKEND_IMAGE}" backend'
+                sh './ci/scripts/run-docker-build.sh "${BACKEND_IMAGE}"'
             }
         }
 
         stage('Trivy Image Scan') {
             steps {
-                sh './scripts/ci/run-trivy-image.sh "${BACKEND_IMAGE}"'
+                sh './ci/scripts/run-trivy-image.sh "${BACKEND_IMAGE}"'
             }
         }
 
         stage('Isolated Smoke Test') {
             steps {
-                sh './scripts/ci/run-smoke-test.sh "${BACKEND_IMAGE}" "${BUILD_NUMBER}"'
+                sh './ci/scripts/run-smoke-test.sh "${BACKEND_IMAGE}" "${BUILD_NUMBER}"'
             }
         }
     }

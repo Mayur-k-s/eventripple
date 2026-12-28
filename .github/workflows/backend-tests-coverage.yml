@@ -26,8 +26,7 @@ jobs:
           cache-dependency-path: backend/pom.xml
 
       - name: Run backend Maven verify (Enforcer, tests, ArchUnit, JaCoCo 95%/90%)
-        working-directory: backend
-        run: ./mvnw -B clean verify
+        run: ./ci/scripts/run-backend-tests.sh
 
       - name: Upload JaCoCo coverage report
         if: always()

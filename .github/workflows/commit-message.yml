@@ -21,4 +21,4 @@ jobs:
           fetch-depth: 0
 
       - name: Check commit messages in PR
-        run: ./scripts/ci/check-commit-message.sh "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"
+        run: ./ci/scripts/check-commit-message.sh "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"

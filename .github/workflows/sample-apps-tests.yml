@@ -26,5 +26,4 @@ jobs:
           cache-dependency-path: sample-apps/**/pom.xml
 
       - name: Run sample-apps Maven verify (Enforcer, tests, ArchUnit)
-        working-directory: sample-apps
-        run: ./mvnw -B clean verify
+        run: ./ci/scripts/run-sample-apps-tests.sh

@@ -1,3 +1,5 @@
+name: eventripple
+
 services:
   sonarqube:
     image: sonarqube:26.12.0.136340-community
@@ -21,7 +23,7 @@ services:
 
   jenkins:
     build:
-      context: .
+      context: ..
       dockerfile: ci/jenkins.Dockerfile
     restart: unless-stopped
     depends_on:
@@ -41,8 +43,8 @@ services:
     volumes:
       - jenkins-home:/var/jenkins_home
       - /var/run/docker.sock:/var/run/docker.sock
-      - ./ci/casc.yaml:/usr/share/jenkins/ref/casc.yaml:ro
-      - .:/workspace/eventripple:ro
+      - ./casc.yaml:/usr/share/jenkins/ref/casc.yaml:ro
+      - ..:/workspace/eventripple:ro
     mem_limit: 2048m
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/login >/dev/null"]
