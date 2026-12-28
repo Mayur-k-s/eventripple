@@ -49,6 +49,12 @@ pipeline {
             }
         }
 
+        stage('Frontend Checks') {
+            steps {
+                sh './ci/scripts/run-frontend-checks.sh "${BUILD_NUMBER}"'
+            }
+        }
+
         stage('PIT Mutation Tests') {
             steps {
                 sh './ci/scripts/run-pit.sh'

@@ -1,12 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { App } from "../App";
-import { AuthProvider } from "../auth/AuthContext";
 import { NetworkError, apiClient } from "../api/client";
 import type { FeedFacetsResponse, FeedItemResponse, FeedPageResponse } from "../api/types";
 import { futureExp, makeFakeJwt } from "../test/jwtHelper";
+import { renderWithDataRouter } from "../test/renderApp";
 
 const DEFAULT_FACETS: FeedFacetsResponse = {
   types: ["invoice.created", "deal.won"],
@@ -41,18 +39,12 @@ function seedMemberToken() {
 
 function renderHistory(initialPath = "/history") {
   seedMemberToken();
-  return render(
-    <MemoryRouter initialEntries={[initialPath]}>
-      <AuthProvider>
-        <App />
-      </AuthProvider>
-    </MemoryRouter>,
-  );
+  return renderWithDataRouter(initialPath);
 }
 
 describe("HistoryPage", () => {
   it("shows loading state while initial fetch is pending", () => {
-    vi.spyOn(apiClient, "getFacets").mockResolvedValue(DEFAULT_FACETS);
+    vi.spyOn(apiClient, "getFacets").mockReturnValue(new Promise(() => {}));
     vi.spyOn(apiClient, "getFeed").mockReturnValue(new Promise(() => {}));
 
     renderHistory();
@@ -158,10 +150,12 @@ describe("HistoryPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Start date must be on or before end date.",
     );
+    await screen.findByRole("option", { name: "crm" });
     expect(getFeedSpy).not.toHaveBeenCalled();
 
     // Update To to valid date -> sends request with exclusive next-day end boundary.
     fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-12-29" } });
+    expect(await screen.findByText("No events match these filters.")).toBeInTheDocument();
     expect(getFeedSpy).toHaveBeenCalledWith(
       expect.any(String),
       {

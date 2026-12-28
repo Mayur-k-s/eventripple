@@ -269,7 +269,7 @@ class ProducerOutboxIntegrationTest {
         AtomicBoolean txActiveDuringCall = new AtomicBoolean(true);
         ProducerProperties props = baseProps(wireMock.baseUrl(), "test-service-token-secret");
         props.setBatchSize(1);
-        AggregatorClient checkingClient = new AggregatorClient(props, clock) {
+        AggregatorClient checkingClient = new AggregatorClient(props, clock, JsonMapper.builder().build()) {
             @Override
             public SendOutcome postEvent(String payloadJson) {
                 txActiveDuringCall.set(TransactionSynchronizationManager.isActualTransactionActive());
@@ -308,7 +308,7 @@ class ProducerOutboxIntegrationTest {
 
     private ProducerOutboxSender createSender(String baseUrl, String token) {
         ProducerProperties props = baseProps(baseUrl, token);
-        AggregatorClient client = new AggregatorClient(props, clock);
+        AggregatorClient client = new AggregatorClient(props, clock, JsonMapper.builder().build());
         return new ProducerOutboxSender(jdbcTemplate, client, props, clock, transactionManager);
     }
 

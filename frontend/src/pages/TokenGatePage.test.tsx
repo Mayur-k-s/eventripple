@@ -1,20 +1,12 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { App } from "../App";
-import { AuthProvider } from "../auth/AuthContext";
 import { apiClient, ApiError, NetworkError } from "../api/client";
 import { futureExp, makeFakeJwt, pastExp } from "../test/jwtHelper";
+import { renderWithDataRouter } from "../test/renderApp";
 
 function renderApp() {
-  return render(
-    <MemoryRouter initialEntries={["/live"]}>
-      <AuthProvider>
-        <App />
-      </AuthProvider>
-    </MemoryRouter>,
-  );
+  return renderWithDataRouter("/live");
 }
 
 describe("TokenGatePage", () => {

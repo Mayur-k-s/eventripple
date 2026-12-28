@@ -156,6 +156,41 @@ npm run test
 npm run build
 ```
 
+### 5. Browser E2E tests (Playwright, isolated `eventripple_e2e` database)
+
+The browser E2E suite (`frontend/e2e/`) covers:
+- **Key flow (`live-feed.spec.ts`):** creates a notable template, opens the Live feed, waits for SSE `Live`, sends an event, clicks **Show 1 new event**, and asserts the rendered sentence appears without a page reload.
+- **History filters (`history-filters.spec.ts`):** tests `Person` (`actorId` and `actor`-only), `Source`, `Type`, `From`/`To` date range (via UI date inputs), and a combined filter, checking both shown and excluded rows.
+
+A `globalSetup` safety guard checks `E2E_DB_NAME` (must be `eventripple_e2e`) and compares `/api/feed` and `/api/feed/facets` against `eventripple_e2e` in MySQL, aborting immediately if the backend points at the dev database. Runtime `ADMIN`/`USER` tokens are signed in memory from `JWT_SECRET` (never from saved tokens in `.env`).
+
+**One-time database & grant setup** (requires MySQL root password from `.env`):
+
+```bash
+set -a && source .env && set +a
+docker exec -i -e MYSQL_PWD="$MYSQL_ROOT_PASSWORD" eventripple-mysql-1 mysql -u root <<EOF
+CREATE DATABASE IF NOT EXISTS eventripple_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+GRANT ALL PRIVILEGES ON eventripple_e2e.* TO \`${DB_USER}\`@\`%\`;
+FLUSH PRIVILEGES;
+EOF
+```
+
+**Run the suite:**
+
+1. Stop any running dev backend first (so two backends do not consume the same RabbitMQ queues), and start the backend against `eventripple_e2e`:
+   ```bash
+   cd backend
+   DB_NAME=eventripple_e2e EVENTRIPPLE_NOTIFY_MODE=mock \
+     JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home \
+     ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+   ```
+2. In another terminal, run Playwright (reuses Vite on `http://localhost:5173`, or starts it if stopped):
+   ```bash
+   cd frontend
+   npm run test:e2e
+   ```
+3. When finished, stop the E2E backend and restart your normal dev backend (`./mvnw spring-boot:run -Dspring-boot.run.profiles=dev`). Test rows remain inside `eventripple_e2e` only.
+
 ## Check health
 
 Only the `health` Actuator endpoint is exposed (with full details enabled in `dev` only). Using `SERVER_PORT` from your `.env` (default `8081` in `.env.example`):
@@ -192,7 +227,7 @@ All CI configuration and shared check scripts live under `ci/`. See [ci/README.m
 - **Total unique checks:** **13**
   - **11** run in local Jenkins ([ci/Jenkinsfile](ci/Jenkinsfile))
   - **6** run as GitHub Actions workflows (`.github/workflows/` — required at repo root by GitHub)
-  - **12** shared shell scripts live in `ci/scripts/` (PR title uses a GitHub Action directly)
+  - **13** shared shell scripts live in `ci/scripts/` (PR title uses a GitHub Action directly)
 
 | # | Check | What it verifies | Pass condition | Runs in | Script / file |
 |---:|---|---|---|---|---|
@@ -203,12 +238,13 @@ All CI configuration and shared check scripts live under `ci/`. See [ci/README.m
 | 5 | **Version / Maven Enforcer** | Java `[25,26)`, Maven `[3.9,)`, and dependency convergence (`maven-enforcer-plugin:3.7.0`) | All rules pass on `backend` & `sample-apps` | Jenkins (explicit), GitHub (via `clean verify`) | `ci/scripts/check-versions.sh` |
 | 6 | **Backend tests & JaCoCo** | Enforcer, unit + Testcontainers integration tests, ArchUnit, JaCoCo (`0.8.16`) | `BUILD SUCCESS`, **line ≥ 95%**, **branch ≥ 90%** | Jenkins, GitHub PR & `main` | `ci/scripts/run-backend-tests.sh`, `.github/workflows/backend-tests-coverage.yml` |
 | 7 | **Sample apps tests** | Enforcer, unit + integration tests, and ArchUnit across `producer-core`, `billing`, `crm`, `support` | `BUILD SUCCESS` (5/5 modules) | Jenkins, GitHub PR & `main` | `ci/scripts/run-sample-apps-tests.sh`, `.github/workflows/sample-apps-tests.yml` |
-| 8 | **PIT mutation tests** | Bytecode mutation testing on backend service classes (`pitest-maven:1.31.1`) | Mutation score **≥ 85%** | Jenkins | `ci/scripts/run-pit.sh` |
-| 9 | **SonarQube & Quality Gate** | Static analysis + JaCoCo XML import (`sonarqube:26.12.0.136340-community`) | Analysis `SUCCESS` & Quality Gate `OK` | Jenkins (local only) | `ci/scripts/run-sonar.sh` |
-| 10 | **Docker build** | Builds `backend/Dockerfile` (pinned Temurin `25.0.2`, Ubuntu `24.04`, `apt-get upgrade`, non-root) | `docker build` exits `0` | Jenkins | `ci/scripts/run-docker-build.sh` |
-| 11 | **Trivy image scan** | Scans built image OS + `app.jar` for `HIGH`/`CRITICAL` CVEs (`aquasec/trivy:0.77.0`, no ignore list) | Exit `0` (`0 HIGH`, `0 CRITICAL`) | Jenkins | `ci/scripts/run-trivy-image.sh` |
-| 12 | **Isolated smoke test** | Ephemeral network + MySQL `8.4.13.1` + RabbitMQ `4.4.2-management` + app (no dev data/ports) | `/actuator/health` & `/readiness` = `UP` | Jenkins | `ci/scripts/run-smoke-test.sh` |
-| 13 | **Actionlint** | Lints all `.github/workflows/*.yml` files (`rhysd/actionlint:1.7.12`) | Exit `0` (0 errors/warnings) | GitHub PR | `ci/scripts/run-actionlint.sh`, `.github/workflows/actionlint.yml` |
+| 8 | **Frontend checks** | `npm ci`, `typecheck`, Vitest unit tests, and Vite build inside `node:22.20.0-bookworm-slim` (E2E is manual) | Exit `0` across all 4 steps | Jenkins | `ci/scripts/run-frontend-checks.sh` |
+| 9 | **PIT mutation tests** | Bytecode mutation testing on backend service classes (`pitest-maven:1.31.1`) | Mutation score **≥ 85%** | Jenkins | `ci/scripts/run-pit.sh` |
+| 10 | **SonarQube & Quality Gate** | Static analysis + JaCoCo XML import (`sonarqube:26.12.0.136340-community`) | Analysis `SUCCESS` & Quality Gate `OK` | Jenkins (local only) | `ci/scripts/run-sonar.sh` |
+| 11 | **Docker build** | Builds `backend/Dockerfile` (pinned Temurin `25.0.2`, Ubuntu `24.04`, `apt-get upgrade`, non-root) | `docker build` exits `0` | Jenkins | `ci/scripts/run-docker-build.sh` |
+| 12 | **Trivy image scan** | Scans built image OS + `app.jar` for `HIGH`/`CRITICAL` CVEs (`aquasec/trivy:0.77.0`, no ignore list) | Exit `0` (`0 HIGH`, `0 CRITICAL`) | Jenkins | `ci/scripts/run-trivy-image.sh` |
+| 13 | **Isolated smoke test** | Ephemeral network + MySQL `8.4.13.1` + RabbitMQ `4.4.2-management` + app (no dev data/ports) | `/actuator/health` & `/readiness` = `UP` | Jenkins | `ci/scripts/run-smoke-test.sh` |
+| 14 | **Actionlint** | Lints all `.github/workflows/*.yml` files (`rhysd/actionlint:1.7.12`) | Exit `0` (0 errors/warnings) | GitHub PR | `ci/scripts/run-actionlint.sh`, `.github/workflows/actionlint.yml` |
 
 **Where to view reports:**
 - **SonarQube:** http://127.0.0.1:9000/dashboard?id=eventripple-backend (issues: `/project/issues?id=eventripple-backend&resolved=false`)

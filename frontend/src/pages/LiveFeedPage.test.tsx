@@ -1,12 +1,10 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { App } from "../App";
-import { AuthProvider } from "../auth/AuthContext";
 import { ApiError, NetworkError, apiClient, type FeedStreamCallbacks } from "../api/client";
 import type { FeedItemResponse } from "../api/types";
 import { futureExp, makeFakeJwt } from "../test/jwtHelper";
+import { renderWithDataRouter } from "../test/renderApp";
 
 function makeItem(id: number, overrides: Partial<FeedItemResponse> = {}): FeedItemResponse {
   return {
@@ -31,13 +29,7 @@ function seedAdminToken() {
 }
 
 function renderApp() {
-  return render(
-    <MemoryRouter initialEntries={["/live"]}>
-      <AuthProvider>
-        <App />
-      </AuthProvider>
-    </MemoryRouter>,
-  );
+  return renderWithDataRouter("/live");
 }
 
 afterEach(() => {
@@ -214,6 +206,7 @@ describe("LiveFeedPage", () => {
     renderApp();
 
     expect(await screen.findByText("Payment #10 received from Acme")).toBeInTheDocument();
+    await screen.findAllByText("Live");
 
     act(() => {
       firstReject?.(new NetworkError("dropped"));
@@ -370,6 +363,7 @@ describe("LiveFeedPage", () => {
     expect(within(row2).queryByText("INV-2")).not.toBeInTheDocument();
 
     // Live item stays in the single Today group.
+    await screen.findAllByText("Live");
     act(() => {
       streamCallbacks?.onItem(
         makeItem(5, { occurredAt: todayLive, renderedText: "Asha paid INV-5", subject: "INV-5" }),
