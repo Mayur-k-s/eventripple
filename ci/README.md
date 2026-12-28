@@ -42,6 +42,27 @@ ci/Jenkinsfile
 
 ---
 
+## Where to view reports & check results
+
+| Check / Analysis | Direct Link | Local Path / How to Inspect |
+|---|---|---|
+| **SonarQube Dashboard** | http://127.0.0.1:9000/dashboard?id=eventripple-backend | Sign in at `http://127.0.0.1:9000` (local only). |
+| **SonarQube Open Issues** | http://127.0.0.1:9000/project/issues?id=eventripple-backend&resolved=false | Filter by severity/type to inspect code lines. |
+| **SonarQube Measures** | http://127.0.0.1:9000/component_measures?id=eventripple-backend | Coverage, duplication, complexity, and hotspots. |
+| **PIT Mutation Report** | http://127.0.0.1:8085/job/eventripple/lastSuccessfulBuild/artifact/backend/target/pit-reports/index.html | Or run `./ci/scripts/run-pit.sh` locally, then open `backend/target/pit-reports/index.html`. Click any package/class to see red (survived) vs green (killed) lines. |
+| **JaCoCo Coverage Report** | http://127.0.0.1:8085/job/eventripple/lastSuccessfulBuild/artifact/backend/target/site/jacoco/index.html | On GitHub: PR/run → **Summary → Artifacts → `backend-jacoco-report`**. Locally: `backend/target/site/jacoco/index.html`. |
+| **Jenkins Pipeline & Stage View** | http://127.0.0.1:8085/job/eventripple/ | Click any build → **Console Output** (or click a stage box → **Log**) for Enforcer, Flyway, Gitleaks, Trivy, Docker Build, and Smoke Test output. |
+| **Jenkins Latest Console Output** | http://127.0.0.1:8085/job/eventripple/lastBuild/console | Full log of Commit Message, Flyway, Gitleaks, Enforcer, Backend/Sample tests, PIT, SonarQube, Docker Build, Trivy, and Smoke Test. |
+| **GitHub Actions (all runs)** | https://github.com/Mayur-k-s/eventripple/actions | Click a run to inspect **Validate PR title**, **Validate commit messages**, **Backend verify and JaCoCo gates**, **Sample apps verify**, **Gitleaks secret scan**, and **Lint GitHub Actions workflows**. |
+| **GitHub Pull Requests (Checks tab)** | https://github.com/Mayur-k-s/eventripple/pulls | Open a PR → **Checks** tab to see all 6 checks side by side. |
+
+*(Tip: `lastSuccessfulBuild` links always open the most recent green Jenkins build. If Jenkins asks to sign in first, log in and refresh the link.)*
+
+### Quick note on viewing PIT analysis
+In the PIT report, green lines mean a mutated line was caught (**killed**) by your tests; red/pink lines mean a mutation **survived** (tests passed even with changed behavior). Click **Package → Class** to jump straight to the surviving mutants and hover over a red line to see which mutation survived.
+
+---
+
 ## Checks reference
 
 | Check | What it does | Why | Tool & version | Where it runs | When | Pass condition | Script / workflow | Local command | How to fix a failure | Status |
