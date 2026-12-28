@@ -438,6 +438,199 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Step 3 — Rule Editor Page & History Test Cleanup (28 Dec 2026)
+
+- **Goal & what was asked:** Frontend-only (no commits, no backend edits):
+  - Build `RuleEditorPage` wired to `/rules`: list rules (`eventType`, `template`, `notable`, `updatedAt`), admin create/edit/delete with inline confirm (no browser dialogs), member read-only with `"Only admins can change rules."`, live debounced preview of unsaved template text via `POST /api/feed-templates/preview` (prefilled `actor: "Asha"` and `data: {"amount":12000,"currency":"INR","customer":"Acme"}`), template example under Template (`Payment of {{data.amount|money:data.currency}} received from {{data.customer}}`), field errors beside fields, duplicate `eventType` and optimistic-lock `409` handling (`"Reload rule"`), unsaved-changes guard for switching rules, **menu links**, and **browser Back** (plus `beforeunload`), loading/empty/error/saving states, responsive from `360px`.
+  - Verify delete behavior in backend code before writing `"Existing feed lines won't change."`.
+  - Fix the 2 `act(...)` warnings in `HistoryPage.test.tsx`.
+- **Backend verification:** Checked `V4__create_feed_item.sql` (no FK to `feed_template`; copies `rendered_text`, `icon`, `notable`), `FeedTemplateService.delete` (deletes only from `feed_template`), and `EventRenderService.process` (renders at event processing time). Confirmed deleting a rule does not modify existing `feed_item` rows.
+- **What was built (uncommitted, `tokens.css` unchanged):**
+  - API: added template/page DTO types in `frontend/src/api/types.ts`; generalized `requestJson` (`method`, `body`, `204`) and added `listTemplates`, `getTemplate`, `createTemplate`, `updateTemplate`, `deleteTemplate`, `previewTemplateDraft` in `frontend/src/api/client.ts`.
+  - Icons: exported `FEED_ICON_OPTIONS` from `frontend/src/components/Icon.tsx`.
+  - Router: switched `frontend/src/main.tsx` from `BrowserRouter` to `createBrowserRouter` so React Router's built-in `useBlocker(isDirty)` guards menu links and browser Back/Forward cleanly; added `frontend/src/test/renderApp.tsx` (`createMemoryRouter`) and updated `AppShell.test.tsx`, `TokenGatePage.test.tsx`, `LiveFeedPage.test.tsx`, `HistoryPage.test.tsx`.
+  - Page: `frontend/src/pages/RuleEditorPage.{tsx,module.css}`, wired `/rules` in `frontend/src/App.tsx`.
+  - Tests: `frontend/src/pages/RuleEditorPage.test.tsx` (7 tests covering loading/empty/error+Retry, member read-only+preview, prefilled sample & example, create/edit/inline delete, field errors/duplicate 409/stale version reload, unsaved guard on rule switch + menu link + browser Back, debounced preview + non-object JSON validation + stale preview response ignored); fixed `HistoryPage.test.tsx` `act(...)` warnings (pending `getFacets` in loading test, awaiting facet option and empty message in `from > to` test).
+- **How it was verified (real command outputs):**
+  - `npm --prefix /Users/mayur/eventripple/frontend run typecheck` (`tsc --noEmit`): exit `0`, zero errors.
+  - `npm --prefix /Users/mayur/eventripple/frontend run test` (`vitest run`): exit `0`, `Test Files 13 passed (13)`, `Tests 77 passed (77)` in `4.56s`, zero `act(...)` warnings.
+  - `npm --prefix /Users/mayur/eventripple/frontend run build` (`tsc --noEmit && vite build`): exit `0`, built in `343ms` (`dist/assets/index-Cy3AgWSh.js` `373.98 kB`, `dist/assets/index-CbCxXR3q.css` `30.67 kB`).
+  - Automated CSS/TSX scan (`python3`): `AUDIT CLEAN: 0 violations` (incl. no `window.confirm`/`window.alert`, no `12px`, no raw hex/`rgba`, no middle dots, no em dashes).
+  - Visual browser check: **not run** (Chrome remote debugging unavailable; `DevToolsActivePort` missing).
+- **Problems and fixes:**
+  1. Unused `within` import in `RuleEditorPage.test.tsx` caught by `tsc --noEmit` → removed.
+  2. `userEvent.type` treated `{{actor}}` as escape syntax (`{actor}}`) → switched to `fireEvent.change`.
+  3. `listTemplates` spy counted calls across two renders in the loading/error test → cleared spy before second render.
+  4. **Real UX bug caught by test:** deleting the last remaining rule unmounted the editor form before `"Rule deleted."` could display → moved `statusMessage` banner into `editorColumn` above the empty state so it stays visible.
+  5. Async timing flake in `LiveFeedPage.test.tsx` (`firstReject` fired before `openFeedStream` started) → awaited `"Live"` first.
+- **Design decisions:**
+  - Used `createBrowserRouter` + `useBlocker(isDirty)` instead of custom `history.pushState` hacks so menu links and browser Back/Forward are blocked by one standard React Router hook.
+  - Omitted `eventType` from preview payload when blank because backend `@ValidEventType` rejects empty strings.
+  - Mapped Spring `@AssertTrue` error names (`sample.dataObjectOrNull`, `sample.occurredAtValidOffsetTimestamp`) directly to the matching sample inputs.
+- **Still pending:** Visual browser check across `360`–`1440px`; remaining screens (`Emit test event`, `Failed events`, `Slack deliveries`).
+
+---
+
+## Step 4 — Emit Test Event Page (28 Dec 2026)
+
+- **Goal & what was asked:** Admin-only `Emit test event` page (frontend only, no commits):
+  - All `EventRequest` fields with JSON `data` editor and prefilled `payment.received` sample; `occurredAt` defaults to now at send time.
+  - `POST /api/events/test`, showing returned `eventId`, `status`, and link to Live feed.
+  - Blank `id` → `"Send again"` sends returned `eventId` as `id`.
+  - Disable main Send button after success until `"New event"`; `"Send again"` is the only resend.
+  - Warn when the form is edited after send that `"Send again"` resends the previous payload.
+  - Verified `EventAcceptedResponse` has no `duplicate` flag → say `"Same event sent again. Check Live feed: it should appear only once."`
+  - After a network error, retry with the exact same `id` and `occurredAt`.
+  - Field errors beside fields; unmatched `400` errors (and `400` with empty `fieldErrors`) in general error panel; handle `401`, `403`, `413`, and network errors.
+  - Add tests for 1, 2, 3, 5, and 6; run typecheck/tests/build; update `AI_LOG.md`.
+- **Backend findings verified:**
+  - `EventAcceptedResponse(Long eventId, EventStatus status)` has no duplicate flag.
+  - `EventIngestService.ingest`: when `request.id()` is `null`, the server computes a SHA-256 `external_id` and returns only the numeric PK `eventId` (not the SHA-256 hash). Originally implemented `String(lastResult.eventId)` per instruction #1, flagged the mismatch to the user, and subsequently switched `"Send again"` to resend the exact original `lastSentPayload` (keeping `id` omitted when blank, never sending `eventId` as `id`) so the server's SHA-256 hash matches on resend.
+- **What was built (uncommitted, `tokens.css` unchanged):**
+  - API: added `EventStatus`, `EventRequest`, `EventAcceptedResponse` in `frontend/src/api/types.ts` and `sendTestEvent` in `frontend/src/api/client.ts`.
+  - Page: `frontend/src/pages/EmitTestEventPage.{tsx,module.css}`, wired to `/emit` inside `<AdminOnlyRoute>` in `frontend/src/App.tsx` (displays `"ID sent: derived by server"` when `id` was omitted).
+  - Tests: `frontend/src/pages/EmitTestEventPage.test.tsx` (7 tests covering member block, prefilled `payment.received` sample + send-time `occurredAt`, blank `id` omitted on both sends with identical request bodies + #4 wording, disabled Send until `"New event"` + edited-form warning, network error retry with same `id` & `occurredAt`, matched + unmatched `400` errors, local JSON check, `413`, `403`, and `401`).
+- **How it was verified (real command outputs):**
+  - `npm --prefix /Users/mayur/eventripple/frontend run typecheck` (`tsc --noEmit`): exit `0`, zero errors.
+  - `npm --prefix /Users/mayur/eventripple/frontend run test` (`vitest run`): exit `0`, `Test Files 14 passed (14)`, `Tests 84 passed (84)` in `5.35s`.
+  - `npm --prefix /Users/mayur/eventripple/frontend run build` (`tsc --noEmit && vite build`): exit `0`, built in `292ms` (`dist/assets/index-BIAHKtip.js` `380.28 kB`, `dist/assets/index-xv1oGrCf.css` `33.16 kB`).
+  - Automated CSS/TSX scan (`python3`): `AUDIT CLEAN: 0 violations`.
+  - Visual browser check: **not run** (Chrome remote debugging unavailable).
+- **Problems and fixes:** Switched blank-`id` `"Send again"` from `String(lastResult.eventId)` to resending `lastSentPayload` verbatim after verifying `EventIngestService.ingest` hashes omitted `id` to SHA-256 `external_id`.
+- **Still pending:** Visual browser check across `360`–`1440px`; remaining screens (`Failed events`, `Slack deliveries`).
+
+---
+
+## Sample Apps Step 1 — Billing (28 Dec 2026, shared plain HTML/CSS/JS UI)
+
+- **Goal & what was asked:** Complete Step 1 (Billing end to end only; stop afterwards; no commits; no secrets; do not edit `.env`). After initially scaffolding `sample-apps/ui/` (React/Vite/npm), user changed plan: **no React, Vite, or npm for the sample apps** — use one plain HTML, CSS, and JS page in `producer-core`'s static resources shared by all three apps on `8091`/`8092`/`8093`, reading `GET /api/app-info`, showing the short form and recent list (`PENDING`, `SENT`, `FAILED`), inserting server data via `textContent` (not `innerHTML`), dropping `sample-apps/ui` and ports `5181–5183`, testing all three apps serve the page and `/api/app-info` with Maven, updating `docs/design.md`, and running live Billing verification including aggregator stop/restart.
+- **What was built (uncommitted):**
+  - Removed `sample-apps/ui/` (zero CI scripts referenced it or ports `5181–5183`).
+  - `sample-apps/producer-core/src/main/java/com/eventripple/producer/info/{controller/AppInfoController.java,dto/AppInfoResponse.java}` (`GET /api/app-info` returning `{ source, displayName }`).
+  - `sample-apps/producer-core/src/main/java/com/eventripple/producer/client/AggregatorClient.java` (injected `ObjectMapper` to extract `ApiError.message` / `fieldErrors` on `400`/`403`/`413` responses).
+  - `sample-apps/producer-core/src/main/resources/static/{index.html,styles.css,app.js}` (shared plain HTML/CSS/JS page; zero npm, zero CDN fonts, zero `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`document.write`).
+  - `sample-apps/{billing-app,crm-app,support-app}/pom.xml` (added test-scope `spring-boot-starter-webmvc-test`).
+  - `sample-apps/billing-app/src/test/java/com/eventripple/billing/BillingWebMvcTest.java`, `sample-apps/crm-app/src/test/java/com/eventripple/crm/CrmWebMvcTest.java`, `sample-apps/support-app/src/test/java/com/eventripple/support/SupportWebMvcTest.java`.
+  - `sample-apps/producer-core/src/test/java/com/eventripple/producer/client/AggregatorClientTest.java`, `sample-apps/producer-core/src/test/java/com/eventripple/producer/info/controller/AppInfoControllerTest.java`, updated 2 constructor calls in `ProducerOutboxIntegrationTest.java`.
+  - `scripts/seed-sample-templates.mjs` (verifies `title` and `money` via preview, skips existing templates unless `--update` is passed).
+  - `docs/design.md` (updated Section 12 and Section 13 to replace sample-app React references with the shared plain HTML/CSS/JS static page).
+- **How it was verified (real command outputs):**
+  - `node --check sample-apps/producer-core/src/main/resources/static/app.js`: `JS_SYNTAX_OK`.
+  - `grep -rn "innerHTML\|outerHTML\|insertAdjacentHTML\|document.write" sample-apps/producer-core/src/main/resources/static/`: `NO_UNSAFE_HTML_SINKS`.
+  - `sample-apps/` `./mvnw -B clean verify` (`27.341 s`, exit `0`): **5/5 modules `BUILD SUCCESS`**, **`26/26` tests passed** (`producer-core`: `20`, `billing-app`: `2`, `crm-app`: `2`, `support-app`: `2`).
+  - Templates (dev DB): flipped `invoice.created` (`id=1`) to `notable=false` (`v1`) as a separate step; ran `scripts/seed-sample-templates.mjs --app billing` twice — run 1 created `payment.received` (`notable=true`) and skipped `invoice.created`; run 2 skipped both.
+  - **Live Billing end-to-end (`billing-app` on `127.0.0.1:8091`, temporary in-process `billing` JWT because `.env`'s `BILLING_SERVICE_TOKEN` had expired by `8542 s`; `.env` untouched):**
+    - `GET /` `200 text/html` (`hasTitleId: true`, `hasAppJs: true`), `GET /styles.css` `200 text/css`, `GET /app.js` `200` (`hasTextContent: true`, `hasInnerHTML: false`), `GET /api/app-info` `200 {"source":"billing","displayName":"Billing"}`.
+    - Online sends via `POST /api/records`: `invoice.created` (`billing-7c957d23-968d-4ec6-9d9b-cdaebfa9a97c`) and `payment.received` (`billing-8e6a9323-608e-4c20-bdca-0d553880f0be`) → both `201`, outbox `SENT` (`attempts: 1`), rendered in `/api/feed` as `"Asha created INV-LIVE-907107"` (`notable: false`) and `"Payment of ₹12,000 received from Acme Live 907107"` (`notable: true`).
+    - Aggregator stopped (`PORT_8081_COMPLETELY_FREE`) → `POST /api/records` `payment.received` (`billing-d19c5f7c-ad44-4924-9f0e-ffcfd96a4912`) returned `201`, outbox stayed `PENDING` (`attempts: 1`, `lastError: "Network error (ConnectException)"`).
+    - Aggregator restarted (`Started ActivityFeedApplication in 3.797 seconds`) → outbox recovered to `SENT` (`attempts: 7`, `lastError: null`, `sentAt: "2026-12-28T15:36:08.559Z"`), rendered `"Payment of ₹7,500 received from Acme Offline2 907107"` (`notable: true`).
+    - Direct MySQL check (`activity_event LEFT JOIN feed_item`): all 4 test `external_id`s are `PROCESSED` with **`feed_rows = 1`** each (zero duplicates).
+    - Stopped temporary `billing-app` (`PORT_8091_FREE`); left aggregator running on `:8081` (`UP`).
+  - Visual browser clicking: **not run** (Chrome remote debugging unavailable; `DevToolsActivePort` missing).
+- **Problems and fixes:**
+  1. `BillingWebMvcTest` failed first run (`No qualifying bean of type 'java.time.Clock'`), then failed second run after importing `ClockConfig` (`No bean named 'entityManagerFactory' available`) because `@EnableJpaRepositories` sits on `BillingApplication` → scoped all 3 WebMvc tests with `@ContextConfiguration(classes = AppInfoController.class)` (zero prod changes); `26/26` passed.
+  2. First stop attempt sent `billing-f47a3771-cffc-4a80-a2f9-e4de7b01943a` while PID `79184` was still draining during graceful shutdown, so it went straight to `SENT` → waited for PID `79184` to exit completely (`PORT_8081_COMPLETELY_FREE`) and sent `billing-d19c5f7c-ad44-4924-9f0e-ffcfd96a4912`, which stayed `PENDING` with `ConnectException` until restart.
+  3. Existing `BILLING_SERVICE_TOKEN` in `.env` was expired (`-8542 s`) → minted a temporary token in-process only without editing `.env` or printing the token.
+  4. First inline MySQL query escaped single quotes with `\x27` inside `sh` → switched to a heredoc (`<<EOF`).
+- **Design decisions:** Replaced `sample-apps/ui` (React/Vite/npm) with a single plain HTML/CSS/JS page under `producer-core/src/main/resources/static/` so all three apps serve their own UI directly from `8091`/`8092`/`8093` with no Node toolchain, no CDN dependencies, and `textContent`-only rendering.
+- **Changes of plan:** Sample apps UI changed from shared React/Vite/npm app (`sample-apps/ui`, ports `5181–5183`) to one shared plain HTML/CSS/JS static page inside `producer-core`. Expected benefit: simpler build, deployment, and local execution *(expected)*.
+- **Still pending:** Renew expired `BILLING_SERVICE_TOKEN` in `.env` (and check `CRM_SERVICE_TOKEN` / `SUPPORT_SERVICE_TOKEN`); manual visual check of `http://127.0.0.1:8091/` in a browser; Step 2 (`crm`, `support` templates & live checks); Step 3 (`sample-apps/Dockerfile`, Compose `sample-apps` profile, Jenkins stage); `README.md` update for plain static UI URLs (`8091`/`8092`/`8093`).
+
+---
+
+## Sample Apps Step 2 — CRM & Support (28 Dec 2026)
+
+- **Goal & what was asked:** Seed `crm` and `support` templates before sending events; verify live for both apps that each button reaches `SENT` and appears once in the feed with the expected text; verify `deal.won` reaches Slack or the mock; run one aggregator-down test with all three apps running (`8091`, `8092`, `8093`); show real output; update `AI_LOG.md`; do not commit; stop.
+- **What was built:** No code changes (reused `sample-apps/` and `scripts/seed-sample-templates.mjs` from Step 1). Templates created in dev DB via `scripts/seed-sample-templates.mjs` (without `--update`).
+- **How it was verified (real command outputs, `.env` untouched, zero tokens printed):**
+  - **Template seeding (before any events):**
+    - `--app crm`: `Preview check OK: title='Asha Rao test', money='Paid ₹12,000'`, `CREATED customer.added (notable=false)`, `CREATED deal.won (notable=true)`.
+    - `--app support`: `Preview check OK: title='Asha Rao test', money='Paid ₹12,000'`, `CREATED ticket.opened (notable=false)`, `CREATED ticket.closed (notable=false)`.
+  - **Static UI & app info checks:**
+    - `crm-app` (`127.0.0.1:8092`): `health: 200`, `GET /` `200` (`hasTitleId: true`), `css: 200`, `js: 200` (`hasTextContent: true`, `hasInnerHTML: false`), `appInfo: { source: 'crm', displayName: 'CRM' }`.
+    - `support-app` (`127.0.0.1:8093`): `health: 200`, `GET /` `200` (`hasTitleId: true`), `css: 200`, `js: 200` (`hasTextContent: true`, `hasInnerHTML: false`), `appInfo: { source: 'support', displayName: 'Support' }`.
+  - **Online live button sends (all 4 returned `201`, outbox `SENT` on `attempts: 1`):**
+    - `crm` `customer.added` (`crm-47201087-b517-416e-9af3-d2e3df4e665b`): `"Rohan added customer Acme Corp 435672"` (`notable: false`, `icon: "user-plus"`).
+    - `crm` `deal.won` (`crm-6a0e1dd0-a87d-4b36-9076-4bef7d66ecd6`): `"Rohan won deal Acme Renewal 435672 (₹250,000)"` (`notable: true`, `icon: "trophy"`), notification `id: 2821` `status: "SENT"` (`attempts: 1`, `sentAt: "2026-12-28T15:57:17.703Z"`).
+    - `support` `ticket.opened` (`support-eb45207f-cef2-4811-aec5-1e8cac148990`): `"Neha opened ticket TKT-435672-1"` (`notable: false`, `icon: "ticket"`).
+    - `support` `ticket.closed` (`support-5ac0f887-db66-450b-982b-e9da299f68d0`): `"Neha closed ticket TKT-435672-1"` (`notable: false`, `icon: "check"`).
+  - **3-app aggregator-down test (`PORT_8081_COMPLETELY_FREE`, `8091`/`8092`/`8093` running):**
+    - `billing` `payment.received` (`billing-7a04b407-c213-4d5f-bc5a-dd11fd541a75`): `201`, stayed `PENDING` (`attempts: 1`, `Network error (ConnectException)`).
+    - `crm` `deal.won` (`crm-3862b275-b6ac-4397-858b-55fd51c651d0`): `201`, stayed `PENDING` (`attempts: 1`, `Network error (ConnectException)`).
+    - `support` `ticket.opened` (`support-c4eb81b1-984a-485f-91d4-2b19429a9ec5`): `201`, stayed `PENDING` (`attempts: 1`, `Network error (ConnectException)`).
+  - **Aggregator restarted (`Started ActivityFeedApplication in 3.729 seconds`):**
+    - All 3 outbox rows recovered to `SENT` (`attempts: 6`, `lastError: null`, `sentAt: "2026-12-28T15:58:23.851Z"`).
+    - Offline `deal.won` notification `id: 2822` (`eventId: 1015652`): `"Rohan won deal Beta Down 435672 (₹180,000)"`, `status: "SENT"` (`attempts: 1`).
+    - Direct MySQL duplicate check (`activity_event LEFT JOIN feed_item`): all **7** Step 2 `external_id`s are `PROCESSED` with **`feed_rows = 1`** each (zero duplicates).
+  - **Processes left running:** aggregator (`:8081`), `billing-app` (`:8091`), `crm-app` (`:8092`), `support-app` (`:8093`) — the 3 sample apps use fresh in-process service JWTs because all 3 tokens in `.env` had expired (`-16140 s`).
+- **Problems and fixes:** None in code. (Container `mysql` CLI printed `?` for `₹` due to client charset; REST API `/api/feed` and `/api/notifications` returned proper UTF-8 `₹`.)
+- **Design decisions:** None changed.
+- **Changes of plan:** None.
+- **Still pending:** Manual visual browser check of `8092`/`8093` (Chrome remote debugging unavailable); renew expired `BILLING_SERVICE_TOKEN`, `CRM_SERVICE_TOKEN`, and `SUPPORT_SERVICE_TOKEN` in `.env`; Step 3 (`sample-apps/Dockerfile`, Compose `sample-apps` profile, Jenkins stage, `README.md` update).
+
+---
+
+## Browser E2E Tests — Playwright on `eventripple_e2e` (28 Dec 2026)
+
+- **Goal & what was asked:** Add required browser E2E tests using Playwright against a separate empty database (`eventripple_e2e`, never the dev DB), with a safety guard so Playwright cannot silently run against the dev DB, runtime-minted tokens (no saved `.env` tokens), zero fixed sleeps, uniquely named data per run (kept only in `eventripple_e2e`), template creation in the key flow asserting the rendered sentence without page reload, pure-UI History filters (including date filter, no API fallback), no `"now - 60s"` for today's date, `README.md` commands, 3 consecutive passing full runs, no app/Jenkins/Compose changes, no commits.
+- **Database & grants added (local MySQL `eventripple-mysql-1`):**
+  - Created `eventripple_e2e` (`utf8mb4` / `utf8mb4_0900_ai_ci`) and ran `GRANT ALL PRIVILEGES ON eventripple_e2e.* TO 'eventripple'@'%'` (no `.env` edits, no new credentials).
+  - Stopped dev backend first (all 7 RabbitMQ queues verified at `0` messages; sample apps verified at `0` pending rows), then started backend with `DB_NAME=eventripple_e2e EVENTRIPPLE_NOTIFY_MODE=mock`. Flyway migrated `V1`–`V8` cleanly into `eventripple_e2e` (`0` rows vs dev `1,000,034`).
+- **What was built (uncommitted; zero backend, frontend app, `ci/Jenkinsfile`, or `docker-compose.yml` changes):**
+  - `frontend/package.json` & `frontend/package-lock.json` — added `@playwright/test@1.65.2` (exact pin matching cached `chromium-1255`, published `<= 2026-12-13`, `0 vulnerabilities`) and `"test:e2e": "playwright test"`.
+  - `frontend/.gitignore` — added `playwright-report/` and `test-results/`.
+  - `frontend/playwright.config.ts` — `workers: 1`, `retries: 0`, `reuseExistingServer: true` on `http://localhost:5173`, `globalSetup: "./e2e/global-setup.ts"`.
+  - `frontend/vitest.config.ts` — excluded `e2e/**` so Vitest ignores Playwright specs.
+  - `frontend/e2e/helpers.ts` — runtime HS256 JWT minting from `JWT_SECRET` (never reads saved tokens from `.env`), `E2E_DB_NAME` guard, MySQL query helper for `eventripple_e2e`, unique IDs, strictly past local midday dates (`D-4`, `D-2`, `D-1`).
+  - `frontend/e2e/global-setup.ts` — refuses non-`eventripple_e2e` names and verifies live `/api/feed?limit=1` watermark/top ID + `/api/feed/facets` match `eventripple_e2e` in MySQL (zero writes to dev DB on mismatch).
+  - `frontend/e2e/live-feed.spec.ts` — creates notable template (`{{actor|title}} completed {{subject}} for {{data.customer}} ({{data.amount|money:data.currency}})`), signs in, waits for `Live`, sends event, clicks `/Show \d+ new events?/`, asserts rendered sentence + `Notable` + visible source, asserts `window.__e2eNoReload === true`.
+  - `frontend/e2e/history-filters.spec.ts` — seeds 4 unique events across 2 sources, 2 types, Alice (`actorId`), Bob (`actor`, null `actorId`), and dates `D-4`/`D-2`/`D-1`; drives every UI control (`Person` `actorId`, `Person` `actor`, `Source`, `Type`, `From`/`To` date inputs, Combined, and `Clear filters`) checking both shown and excluded rows.
+  - `README.md` — added **5. Browser E2E tests (Playwright, isolated `eventripple_e2e` database)** with one-time grant SQL and run commands.
+- **How it was verified (real command outputs):**
+  - `grep -rn "waitForTimeout\|setTimeout" frontend/e2e/`: `NO_FIXED_SLEEPS`.
+  - **Safety guard (env check):** `E2E_DB_NAME=eventripple npm run test:e2e` aborted: `Refusing to run E2E tests against database 'eventripple'. Expected 'eventripple_e2e'.`
+  - **3 consecutive full Playwright runs against `eventripple_e2e` (`retries: 0`, `workers: 1`):**
+    - Run 1/3: `2 passed (5.4s)` (`history-filters`: `2.3s`, `live-feed`: `1.7s`)
+    - Run 2/3: `2 passed (6.4s)` (`history-filters`: `3.1s`, `live-feed`: `2.2s`)
+    - Run 3/3: `2 passed (6.5s)` (`history-filters`: `3.0s`, `live-feed`: `2.2s`)
+  - **DB isolation check after all runs:** `eventripple_e2e.feed_item = 20` (4 runs × 5 events); `eventripple.feed_item = 1000034` (unchanged).
+  - **Safety guard (live wrong-DB check after restarting dev backend on `:8081`):** `npm run test:e2e` aborted: `API watermark (1015632) exceeds eventripple_e2e MAX(id) (20).`
+  - `npm --prefix frontend run typecheck`: `TYPECHECK_OK`.
+  - `npm --prefix frontend run test` (after `e2e/**` exclude): `Test Files 14 passed (14)`, `Tests 84 passed (84)` (`8.24s`).
+  - **Processes left running:** dev backend restarted on `:8081` (`eventripple` DB), Vite on `:5173`, sample apps on `:8091`–`:8093`.
+- **Problems and fixes:**
+  1. Initial Run 1 failed `live-feed.spec.ts:73` because `.first()` matched the hidden `_mobileSource_` span at desktop width (`expected visible, received hidden`) → changed to `.filter({ visible: true })` (then 3/3 consecutive runs passed).
+  2. `npm --prefix frontend run test` picked up `e2e/*.spec.ts` (`Test Files 2 failed | 14 passed`) → added `exclude: [...configDefaults.exclude, "e2e/**"]` to `frontend/vitest.config.ts` (`14/14`, `84/84` passed).
+- **Design decisions:** Reused `@playwright/test@1.65.2` to match the already-cached `chromium-1255` revision (no browser download). Used past local calendar midnights (`D-4`, `D-2`, `D-1`) instead of `"now - 60s"` so runs right after midnight never shift days.
+- **Changes of plan:** Switched from running E2E against the 1M-row dev DB to a dedicated `eventripple_e2e` schema with a read-only API-vs-MySQL `globalSetup` safety guard; added template creation to the key flow; dropped the API-only date-filter fallback.
+- **Still pending:** Sample apps Step 3 (`sample-apps/Dockerfile`, Compose `sample-apps` profile, Jenkins stage); optional Jenkins/CI integration for `frontend/` E2E tests (deferred).
+
+---
+
+## Jenkins Frontend Checks Stage & Threshold Docs Audit (28 Dec 2026)
+
+- **Goal & what was asked:** Audit `ci/Jenkinsfile` (how it runs, available Node, whether JaCoCo 80% / PIT 60% fail the build), add a `Frontend Checks` stage (`npm ci`, typecheck, unit tests, build; any failure fails the pipeline) using a pinned `node:22.20.0-bookworm-slim` sibling container, keep `run-sample-apps-tests.sh` as-is, leave browser E2E out of Jenkins and document manual E2E runs, prove the script fails on a deliberate failure in a temporary copy (leaving real files unchanged), align docs with real thresholds (`95%` line, `90%` branch, `85%` PIT), update `AI_LOG.md`, and do not commit.
+- **Audit findings verified:**
+  - Inside `eventripple-jenkins-1`: `node: not found`, `npm: not found` (user `jenkins`, `docker` CLI available).
+  - `backend/pom.xml` enforces **JaCoCo `LINE >= 0.95` and `BRANCH >= 0.90`** (`check` goal, default `haltOnFailure=true`, zero exclusions) and **PIT `<mutationThreshold>85</mutationThreshold>`** — both fail the Maven build when breached and exceed 80% / 60%.
+  - Found 4 stale `80%` / `60%` references in `docs/design.md` (lines `31`, `387`, `414`, `441`); `README.md` and `ci/README.md` already listed `95%` / `90%` / `85%`.
+- **What was built (uncommitted):**
+  - `ci/scripts/run-frontend-checks.sh` (executable): copies `frontend/{package.json,package-lock.json,index.html,tsconfig.json,vite.config.ts,vitest.config.ts,src}` into ephemeral `node:22.20.0-bookworm-slim` container (`CI=true`, `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`, `FRONTEND_DIR` override for isolated tests, `trap cleanup EXIT`), runs `npm ci && npm run typecheck && npm run test && npm run build`.
+  - `ci/Jenkinsfile`: added `stage('Frontend Checks')` right after `Tests & JaCoCo Gate` calling `./ci/scripts/run-frontend-checks.sh "${BUILD_NUMBER}"` (kept `run-sample-apps-tests.sh` as-is; browser E2E not called).
+  - `docs/design.md`: updated all 4 stale `80%` / `60%` references to `95% line / 90% branch / 85% PIT`.
+  - `ci/README.md` & `README.md`: updated check counts (`14` total, `12` in Jenkins, `13` scripts), documented `run-frontend-checks.sh`, and documented Playwright E2E as manual-only (linking to `README.md` § 5).
+- **How it was verified (real command outputs):**
+  - `sh -n ci/scripts/run-frontend-checks.sh`: `SHELL_SYNTAX_OK`.
+  - `./ci/scripts/run-frontend-checks.sh local` (exit `0`, `3m47s` incl. first image pull of `node:22.20.0-bookworm-slim`): `npm ci` OK, `typecheck` OK, Vitest `Test Files 14 passed (14)`, `Tests 84 passed (84)` (`17.92s`), Vite `built in 493ms` (`index-BIAHKtip.js` `380.28 kB`, `index-xv1oGrCf.css` `33.16 kB`).
+  - **Deliberate failure proof** (temporary copy in `scratch/fe-fail-test` with appended `expect(1).toBe(2)` in `Button.test.tsx`; temp copy removed afterwards): `Test Files 1 failed | 13 passed (14)`, `Tests 1 failed | 84 passed (85)` (`14.34s`), `build` skipped, **`DELIBERATE_FAIL_EXIT_CODE=1`**.
+  - `grep -rnE "80%|60%" docs/design.md README.md ci/README.md`: `NO_STALE_80_60_THRESHOLDS`.
+  - `git diff frontend/src/components/Button.test.tsx`: empty (real file unchanged).
+- **Problems and fixes:** None (removed one unnecessary `docker exec ... true` no-op line before running).
+- **Design decisions:** Ran frontend checks inside a pinned `node:22.20.0-bookworm-slim` sibling container (matching `run-gitleaks.sh` and `run-actionlint.sh`) instead of rebuilding the Jenkins image.
+- **Still pending (only verifiable inside Jenkins):** Groovy `Jenkinsfile` parsing, stage ordering/UI display, running `run-frontend-checks.sh` from inside `eventripple-jenkins-1` as user `jenkins` over `/var/run/docker.sock`, and red-build propagation on failure inside Jenkins. Also pending: Sample apps Step 3 (on hold).
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).

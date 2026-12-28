@@ -1,9 +1,9 @@
 # EventRipple CI Guide
 
-All CI configuration and shared check scripts live under `ci/`. There are **13 unique checks** total:
-- **11** run in local Jenkins (`ci/Jenkinsfile`)
+All CI configuration and shared check scripts live under `ci/`. There are **14 unique checks** total:
+- **12** run in local Jenkins (`ci/Jenkinsfile`)
 - **6** run in GitHub Actions (`.github/workflows/` — required at repo root by GitHub)
-- **12** shared shell scripts live in `ci/scripts/` (PR title uses a GitHub Action directly)
+- **13** shared shell scripts live in `ci/scripts/` (PR title uses a GitHub Action directly)
 
 Jenkins and GitHub Actions call the exact same scripts under `ci/scripts/` so check **logic** is never written twice.
 
@@ -19,26 +19,27 @@ ci/
 ├── casc.yaml                  # JCasC SonarQube server config (http://sonarqube:9000)
 ├── flyway-checksums.sha256    # Frozen SHA-256 checksums for all 9 Flyway migrations
 ├── sonar-project.properties   # Standalone Sonar metadata
-└── scripts/                   # 12 shared check scripts (1 per check)
+└── scripts/                   # 13 shared check scripts (1 per check)
 ```
 
 `.github/workflows/` holds **only** the 6 GitHub Actions workflows: `pr-title.yml`, `commit-message.yml`, `backend-tests-coverage.yml`, `sample-apps-tests.yml`, `secret-scan.yml`, and `actionlint.yml`.
 
 ## Checks by file
 
-### `ci/Jenkinsfile` (11 check stages)
+### `ci/Jenkinsfile` (12 checks across 11 check stages)
 1. **Commit Message Format** → `ci/scripts/check-commit-message.sh` (`HEAD`)
 2. **Unchanged Flyway Files** → `ci/scripts/check-flyway.sh`
 3. **Gitleaks Secret Scan** → `ci/scripts/run-gitleaks.sh`
 4. **Maven Enforcer** → `ci/scripts/check-versions.sh all` (`backend` + `sample-apps`)
 5. **Tests & JaCoCo Gate** → `ci/scripts/run-backend-tests.sh` + `ci/scripts/run-sample-apps-tests.sh`
-6. **PIT Mutation Tests** → `ci/scripts/run-pit.sh`
-7. **SonarQube Analysis & Quality Gate** → `ci/scripts/run-sonar.sh` + `waitForQualityGate`
-8. **Docker Build** → `ci/scripts/run-docker-build.sh`
-9. **Trivy Image Scan** → `ci/scripts/run-trivy-image.sh`
-10. **Isolated Smoke Test** → `ci/scripts/run-smoke-test.sh`
+6. **Frontend Checks** → `ci/scripts/run-frontend-checks.sh` (`npm ci`, typecheck, unit tests, build in pinned `node:22.20.0-bookworm-slim`)
+7. **PIT Mutation Tests** → `ci/scripts/run-pit.sh`
+8. **SonarQube Analysis & Quality Gate** → `ci/scripts/run-sonar.sh` + `waitForQualityGate`
+9. **Docker Build** → `ci/scripts/run-docker-build.sh`
+10. **Trivy Image Scan** → `ci/scripts/run-trivy-image.sh`
+11. **Isolated Smoke Test** → `ci/scripts/run-smoke-test.sh`
 
-*(Note: stage #5 runs both backend and sample-apps checks, giving 11 distinct checks across 10 check stages plus Checkout/Post.)*
+*(Note: stage #5 runs both backend and sample-apps checks, giving 12 distinct checks across 11 check stages plus Checkout/Post.)*
 
 ### `.github/workflows/` (6 workflow files)
 | File | Check(s) run |
@@ -59,6 +60,7 @@ ci/
 | `run-gitleaks.sh` | Gitleaks secret scan | `ci/Jenkinsfile`, `.github/workflows/secret-scan.yml` |
 | `run-backend-tests.sh` | Backend verify (Enforcer, tests, ArchUnit, JaCoCo 95%/90%) | `ci/Jenkinsfile`, `.github/workflows/backend-tests-coverage.yml` |
 | `run-sample-apps-tests.sh` | Sample apps verify (Enforcer, tests, ArchUnit) | `ci/Jenkinsfile`, `.github/workflows/sample-apps-tests.yml` |
+| `run-frontend-checks.sh` | Frontend `npm ci`, typecheck, Vitest unit tests, and Vite build | `ci/Jenkinsfile` |
 | `run-pit.sh` | PIT mutation tests (≥ 85% on services) | `ci/Jenkinsfile` |
 | `run-sonar.sh` | SonarQube scan | `ci/Jenkinsfile` |
 | `run-docker-build.sh` | Backend Docker image build | `ci/Jenkinsfile` |
@@ -85,7 +87,8 @@ Only the **execution** is repeated (never the rule code — every shared check c
 
 **Not duplicated (run in one place only):**
 - **GitHub only:** PR title, Actionlint.
-- **Jenkins only:** Flyway unchanged, PIT mutation tests, SonarQube & Quality Gate (local `127.0.0.1:9000` is unreachable from GitHub), Docker build, Trivy image scan, Isolated smoke test.
+- **Jenkins only:** Flyway unchanged, Frontend checks, PIT mutation tests, SonarQube & Quality Gate (local `127.0.0.1:9000` is unreachable from GitHub), Docker build, Trivy image scan, Isolated smoke test.
+- **Manual only (not in Jenkins or GitHub Actions):** Playwright browser E2E (`frontend/e2e/`) — run against the isolated `eventripple_e2e` database using the steps in [README.md § 5. Browser E2E tests](../README.md#5-browser-e2e-tests-playwright-isolated-eventripple_e2e-database).
 
 ## Start / stop local CI (preserves existing data)
 
@@ -142,6 +145,7 @@ In the PIT report, green lines mean a mutated line was caught (**killed**) by yo
 | **Version / Enforcer** | Checks Java `[25,26)`, Maven `[3.9,)`, and dependency convergence | Prevents JDK drift and conflicting transitive JARs | `maven-enforcer-plugin:3.7.0` | Jenkins (explicit) & GitHub Actions (via `clean verify`) | Jenkins build; GitHub PR & push to `main` | All rules pass on `backend` and `sample-apps` | `ci/scripts/check-versions.sh` | `JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home ./ci/scripts/check-versions.sh all` | Switch `JAVA_HOME` to Temurin 25 or align the conflicting Maven dependency version | Passed (`backend` in Jenkins `#6`; `sample-apps` passed locally) |
 | **Backend tests & JaCoCo** | Runs Enforcer, unit tests, Testcontainers integration tests, ArchUnit, and JaCoCo coverage gate | Proves behavior, architecture boundaries, and test thoroughness | Spring Boot `4.2.1`, Maven Wrapper, Testcontainers `2.x`, ArchUnit `1.5.1`, JaCoCo `0.8.16` | Jenkins & GitHub Actions | Jenkins build; GitHub PR & push to `main` | `BUILD SUCCESS`, 0 failures/errors, **line ≥ 95%**, **branch ≥ 90%** | `ci/scripts/run-backend-tests.sh` | `JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home ./ci/scripts/run-backend-tests.sh` | Fix failing test/ArchUnit rule or add meaningful tests for uncovered lines/branches (never lower gates) | Passed (Jenkins `#6`: 149/149; GitHub not yet run) |
 | **Sample apps tests** | Runs Enforcer, unit/integration tests, and ArchUnit across `producer-core`, `billing-app`, `crm-app`, `support-app` | Ensures producer apps keep compiling, obeying layers, and ignoring backend `.env` vars | Maven Wrapper, ArchUnit `1.5.1`, WireMock `3.13.3` | Jenkins & GitHub Actions | Jenkins build; GitHub PR & push to `main` | `BUILD SUCCESS`, 0 failures/errors across all 5 reactor modules | `ci/scripts/run-sample-apps-tests.sh` | `JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home ./ci/scripts/run-sample-apps-tests.sh` | Fix failing test or ArchUnit violation in `sample-apps/` | Passed (Jenkins `#6`: 20/20; GitHub not yet run) |
+| **Frontend checks** | Runs `npm ci`, `typecheck`, Vitest unit tests, and Vite production build inside pinned Node container (no browser E2E) | Catches TypeScript, UI unit test, dependency lockfile, and build breaks even though Jenkins has no Node installed | `node:22.20.0-bookworm-slim`, TypeScript `7.0.2`, Vitest `5.1.2`, Vite `8.4.2` | Jenkins | Jenkins build | Exit `0` across all 4 steps (`npm ci`, `typecheck`, `test`, `build`) | `ci/scripts/run-frontend-checks.sh` | `./ci/scripts/run-frontend-checks.sh local` | Fix the failing lockfile, TS error, Vitest test, or Vite build error reported in container output | Verified locally (pass & deliberate-fail); Jenkins run pending |
 | **Mutation tests (PIT)** | Mutates bytecode in service classes and verifies unit tests catch the mutations | Verifies assertions actually test behavior, not just execute lines | `pitest-maven:1.31.1`, `pitest-junit5-plugin:1.2.3` | Jenkins | Jenkins build | Mutation score **≥ 85%** on configured service classes | `ci/scripts/run-pit.sh` | `JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home ./ci/scripts/run-pit.sh` | Inspect `backend/target/pit-reports/` and strengthen unit test assertions for surviving mutants | Passed (Jenkins `#6`: 189/207 = `91%`) |
 | **SonarQube & Quality Gate** | Runs static analysis + imports JaCoCo XML; Jenkins waits for Quality Gate webhook | Catches bugs, vulnerabilities, hotspots, duplication, and regressions | `sonarqube:26.12.0.136340-community`, `sonar-maven-plugin:5.9.0.7382` | Jenkins (local only — not in GitHub Actions) | Jenkins build | `ANALYSIS SUCCESSFUL` and Quality Gate status `OK` | `ci/scripts/run-sonar.sh` | Set `SONAR_HOST_URL` & `SONAR_TOKEN`, then `./ci/scripts/run-sonar.sh` | Open `http://127.0.0.1:9000/dashboard?id=eventripple-backend` and fix the reported issue or review false positives with the team | Passed (Jenkins `#6`) |
 | **Docker build** | Builds runtime image from `backend/Dockerfile` (pinned Temurin 25.0.2 JDK/JRE, Ubuntu 24.04, `apt-get upgrade`, non-root user) | Ensures the deployable container image compiles and packages cleanly | Docker `29.x`, `eclipse-temurin:25.0.2_10-jdk` / `25.0.2_10-jre` | Jenkins | Jenkins build | `docker build` exits `0` | `ci/scripts/run-docker-build.sh` | `./ci/scripts/run-docker-build.sh eventripple-backend:local` | Check Dockerfile layer error output; ensure pinned base images are reachable | Passed (Jenkins `#6`) |
@@ -153,5 +157,5 @@ In the PIT report, green lines mean a mutated line was caught (**killed**) by yo
 
 ## Notes on unverified runs
 - **GitHub Actions workflows** have been linted locally with `actionlint`, and shared scripts have been run locally, but none of the 6 workflows have executed on GitHub yet because commits have not been pushed.
-- **Jenkins Build `#7`** using the new `ci/Jenkinsfile` and `ci/scripts/*` paths has **not yet run**.
+- **Jenkins Build `#7`** using the new `ci/Jenkinsfile` (including `Frontend Checks`) and `ci/scripts/*` paths has **not yet run**.
 - **Open SonarQube items (4):** `java:S4502` (`SecurityConfig.java:50`), `java:S2077` (`PartitionMaintenanceJob.java:89`, `OutboxRelay.java:141`), and `java:S9352` (`NotificationSender.java:39`) were verified in code as false positives but left unmarked in SonarQube awaiting approval.
