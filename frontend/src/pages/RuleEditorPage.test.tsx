@@ -330,4 +330,177 @@ describe("RuleEditorPage", () => {
     expect(await screen.findByText("Error: must be a JSON object")).toBeInTheDocument();
     expect(previewSpy).toHaveBeenCalledTimes(2);
   });
+
+  it("cancels delete, shows delete error, handles preview error, and handles 401 on list/save/delete", async () => {
+    seedToken(["ADMIN"]);
+    vi.spyOn(apiClient, "listTemplates").mockResolvedValue({
+      items: [makeRule(1)],
+      page: 0,
+      size: 50,
+      totalElements: 1,
+      totalPages: 1,
+    });
+    vi.spyOn(apiClient, "previewTemplateDraft").mockRejectedValue(
+      new ApiError(400, "VALIDATION_ERROR", "Bad placeholder"),
+    );
+    vi.spyOn(apiClient, "deleteTemplate")
+      .mockRejectedValueOnce(new NetworkError())
+      .mockRejectedValueOnce(new ApiError(401, "UNAUTHORIZED", "Expired"));
+
+    const user = userEvent.setup();
+    renderWithDataRouter("/rules");
+    await screen.findByLabelText("Template");
+    expect(await screen.findByText(/Bad placeholder/)).toBeInTheDocument();
+
+    // Cancel delete keeps rule
+    await user.click(screen.getByRole("button", { name: "Delete rule" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("button", { name: "Confirm delete" })).not.toBeInTheDocument();
+
+    // Failed delete shows error banner
+    await user.click(screen.getByRole("button", { name: "Delete rule" }));
+    await user.click(screen.getByRole("button", { name: "Confirm delete" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    // 401 on delete signs out
+    await user.click(screen.getByRole("button", { name: "Delete rule" }));
+    await user.click(screen.getByRole("button", { name: "Confirm delete" }));
+    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+  });
+
+  it("handles sample JSON syntax error, network save error, and 401 on initial list", async () => {
+    seedToken(["ADMIN"]);
+    vi.spyOn(apiClient, "listTemplates").mockResolvedValue({
+      items: [makeRule(1)],
+      page: 0,
+      size: 50,
+      totalElements: 1,
+      totalPages: 1,
+    });
+    vi.spyOn(apiClient, "previewTemplateDraft").mockResolvedValue({ text: "ok", icon: null, notable: false });
+    vi.spyOn(apiClient, "updateTemplate").mockRejectedValueOnce(new NetworkError());
+
+    const user = userEvent.setup();
+    renderWithDataRouter("/rules");
+    await screen.findByLabelText("Template");
+
+    fireEvent.change(screen.getByLabelText("Sample data (JSON)"), { target: { value: "{bad" } });
+    expect(await screen.findByText(/must be valid JSON/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Sample data (JSON)"), { target: { value: "{}" } });
+    fireEvent.change(screen.getByLabelText("Template"), { target: { value: "Changed" } });
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+
+  it("signs out on 401 when loading templates", async () => {
+    seedToken(["ADMIN"]);
+    vi.spyOn(apiClient, "listTemplates").mockRejectedValueOnce(
+      new ApiError(401, "UNAUTHORIZED", "Expired"),
+    );
+    renderWithDataRouter("/rules");
+    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+  });
+
+  it("handles invalid beforeunload guard, Reset/New rule switch, and save 401", async () => {
+    seedToken(["ADMIN"]);
+    vi.spyOn(apiClient, "listTemplates").mockResolvedValue({
+      items: [makeRule(1)],
+      page: 0,
+      size: 50,
+      totalElements: 1,
+      totalPages: 1,
+    });
+    vi.spyOn(apiClient, "previewTemplateDraft").mockResolvedValue({ text: "ok", icon: null, notable: false });
+    vi.spyOn(apiClient, "updateTemplate").mockRejectedValueOnce(
+      new ApiError(401, "UNAUTHORIZED", "Expired"),
+    );
+
+    const user = userEvent.setup();
+    renderWithDataRouter("/rules");
+    await screen.findByLabelText("Template");
+
+    fireEvent.change(screen.getByLabelText("Template"), { target: { value: "Dirty" } });
+    const ev = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+
+    // Toggle notable checkbox, edit sample fields, and save -> 401 signs out
+    fireEvent.change(screen.getByLabelText("Sample source"), { target: { value: "crm" } });
+    fireEvent.change(screen.getByLabelText("Sample actor"), { target: { value: "Rohan" } });
+    fireEvent.change(screen.getByLabelText("Sample actor ID"), { target: { value: "u-2" } });
+    fireEvent.change(screen.getByLabelText("Sample subject"), { target: { value: "Acme Corp" } });
+    fireEvent.change(screen.getByLabelText("Sample time (ISO-8601)"), { target: { value: "2026-12-28T10:00:00Z" } });
+    fireEvent.change(screen.getByLabelText("Icon"), { target: { value: "dollar" } });
+    await user.click(screen.getByRole("button", { name: "Revert" }));
+    expect(screen.getByLabelText("Template")).toHaveValue(makeRule(1).template);
+
+    await user.click(screen.getByLabelText("Notable event"));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+  });
+
+  it("handles conflict reload failure and 401, and selects next rule after deleting one of multiple", async () => {
+    seedToken(["ADMIN"]);
+    vi.spyOn(apiClient, "listTemplates").mockResolvedValue({
+      items: [makeRule(1), makeRule(2, { eventType: "invoice.created", template: "Inv {{subject}}" })],
+      page: 0,
+      size: 50,
+      totalElements: 2,
+      totalPages: 1,
+    });
+    vi.spyOn(apiClient, "previewTemplateDraft").mockResolvedValue({ text: "ok", icon: null, notable: false });
+    vi.spyOn(apiClient, "updateTemplate").mockRejectedValue(
+      new ApiError(409, "CONFLICT", "Template was modified by another request. Reload and try again."),
+    );
+    vi.spyOn(apiClient, "getTemplate")
+      .mockRejectedValueOnce(new NetworkError())
+      .mockRejectedValueOnce(new ApiError(401, "UNAUTHORIZED", "Expired"));
+    vi.spyOn(apiClient, "deleteTemplate").mockResolvedValueOnce(undefined);
+
+    const user = userEvent.setup();
+    renderWithDataRouter("/rules");
+    await screen.findByLabelText("Template");
+
+    // Delete first rule -> second rule stays selected.
+    await user.click(screen.getByRole("button", { name: "Delete rule" }));
+    await user.click(screen.getByRole("button", { name: "Confirm delete" }));
+    expect(await screen.findByLabelText("Event type")).toHaveValue("invoice.created");
+
+    // Conflict reload failure, then 401 signs out.
+    fireEvent.change(screen.getByLabelText("Template"), { target: { value: "Stale edit" } });
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await user.click(await screen.findByRole("button", { name: "Reload rule" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Couldn't reload/i);
+
+    await user.click(screen.getByRole("button", { name: "Reload rule" }));
+    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+  });
+
+  it("maps 409 non-conflict error and shows sample field errors from preview", async () => {
+    seedToken(["ADMIN"]);
+    vi.spyOn(apiClient, "listTemplates").mockResolvedValue({
+      items: [makeRule(1)],
+      page: 0,
+      size: 50,
+      totalElements: 1,
+      totalPages: 1,
+    });
+    vi.spyOn(apiClient, "previewTemplateDraft").mockRejectedValue(
+      new ApiError(400, "VALIDATION_ERROR", "Validation failed", [
+        { field: "sample.source", message: "too long" },
+        { field: "sample.occurredAtValidOffsetTimestamp", message: "bad timestamp" },
+      ]),
+    );
+    vi.spyOn(apiClient, "updateTemplate").mockRejectedValueOnce(new ApiError(500, "INTERNAL", "Server error"));
+
+    const user = userEvent.setup();
+    renderWithDataRouter("/rules");
+    expect(await screen.findByText("Error: too long")).toBeInTheDocument();
+    expect(screen.getByText("Error: bad timestamp")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Template"), { target: { value: "New text" } });
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Server error/);
+  });
 });

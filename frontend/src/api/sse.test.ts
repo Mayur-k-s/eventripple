@@ -34,4 +34,31 @@ describe("createSseParser", () => {
       { event: "feed_item", id: null, data: "line1\nline2", comment: null },
     ]);
   });
+
+  it("handles trailing frame without newline, ignores null-byte id, and skips empty dispatch", () => {
+    const frames: SseFrame[] = [];
+    const parser = createSseParser((frame) => frames.push(frame));
+
+    parser.push("\n\n");
+    parser.push("id: bad\0id\nevent: custom\ndata: tail");
+    parser.finish();
+
+    expect(frames).toEqual([
+      { event: "custom", id: null, data: "tail", comment: null },
+    ]);
+  });
+
+  it("handles leading-space comments, empty event name reset, unknown fields, and bare lines", () => {
+    const frames: SseFrame[] = [];
+    const parser = createSseParser((frame) => frames.push(frame));
+
+    parser.push(": spaced comment\n");
+    parser.push("event:\nunknown: ignored\nbareline\ndata: msg\n\n");
+    parser.finish();
+
+    expect(frames).toEqual([
+      { event: "comment", id: null, data: null, comment: "spaced comment" },
+      { event: "message", id: null, data: "msg", comment: null },
+    ]);
+  });
 });

@@ -66,4 +66,9 @@ describe("getFeedRowDetails", () => {
     const item = makeItem({ source: "Acme", actor: "acme", subject: "ACME", renderedText: "Updated" });
     expect(getFeedRowDetails(item)).toEqual(["Acme"]);
   });
+
+  it("returns true for empty candidate and ignores blank source/person/subject", () => {
+    expect(titleContainsDetail("Anything", "   ")).toBe(true);
+    expect(getFeedRowDetails(makeItem({ source: "", actor: null, actorId: null, subject: null }))).toEqual([]);
+  });
 });

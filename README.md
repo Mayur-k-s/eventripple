@@ -2,7 +2,7 @@
 
 EventRipple is an activity feed aggregator. Source services send events to a single API, a worker turns each event into a readable feed item, people browse and filter the feed, and notable events can be forwarded to Slack.
 
-This repository currently contains the backend skeleton (Spring Boot 4.2.1, Java 25, MySQL 8.4, RabbitMQ 4, Flyway, Actuator, and Testcontainers).
+This repository contains the Spring Boot backend (`backend/`, Java 25, Spring Boot 4.2.1, MySQL 8.4, RabbitMQ 4, Flyway `V1`–`V8`, SSE, JWT security, Slack notifier, failed-event replay, Actuator, Testcontainers), the React dashboard (`frontend/`), multi-module sample producer apps (`sample-apps/`), Playwright browser E2E tests (`frontend/e2e/`), local CI (`ci/`), and GitHub Actions (`.github/workflows/`).
 
 ## Prerequisites
 
@@ -14,6 +14,7 @@ This repository currently contains the backend skeleton (Spring Boot 4.2.1, Java
   ```
 
 - Docker with Docker Compose (for local services and Testcontainers integration tests)
+- Node.js `22.20+` and `npm` (for token minting, `frontend/`, Prisma Studio, and Playwright E2E)
 
 ## Environment setup
 
@@ -95,6 +96,8 @@ curl -i -X POST "http://localhost:${SERVER_PORT}/api/events" \
   }'
 ```
 
+*(On a fresh database with no templates yet, events render with the fallback line `Asha · invoice.created · INV-104`. Run `ADMIN_TOKEN=... node scripts/seed-sample-templates.mjs` to create the sample-app templates first.)*
+
 ## Frontend (React + TypeScript + Vite)
 
 The UI lives in `frontend/` and runs with Vite on `http://localhost:5173`. In development, Vite proxies `/api` requests to `http://127.0.0.1:8081` (override with `VITE_API_PROXY_TARGET`).
@@ -153,6 +156,7 @@ curl -i -X POST "http://localhost:${SERVER_PORT:-8081}/api/events/test" \
 cd frontend
 npm run typecheck
 npm run test
+npm run test:coverage   # enforces >= 90% lines, statements, branches, functions
 npm run build
 ```
 
@@ -238,7 +242,7 @@ All CI configuration and shared check scripts live under `ci/`. See [ci/README.m
 | 5 | **Version / Maven Enforcer** | Java `[25,26)`, Maven `[3.9,)`, and dependency convergence (`maven-enforcer-plugin:3.7.0`) | All rules pass on `backend` & `sample-apps` | Jenkins (explicit), GitHub (via `clean verify`) | `ci/scripts/check-versions.sh` |
 | 6 | **Backend tests & JaCoCo** | Enforcer, unit + Testcontainers integration tests, ArchUnit, JaCoCo (`0.8.16`) | `BUILD SUCCESS`, **line ≥ 95%**, **branch ≥ 90%** | Jenkins, GitHub PR & `main` | `ci/scripts/run-backend-tests.sh`, `.github/workflows/backend-tests-coverage.yml` |
 | 7 | **Sample apps tests** | Enforcer, unit + integration tests, and ArchUnit across `producer-core`, `billing`, `crm`, `support` | `BUILD SUCCESS` (5/5 modules) | Jenkins, GitHub PR & `main` | `ci/scripts/run-sample-apps-tests.sh`, `.github/workflows/sample-apps-tests.yml` |
-| 8 | **Frontend checks** | `npm ci`, `typecheck`, Vitest unit tests, and Vite build inside `node:22.20.0-bookworm-slim` (E2E is manual) | Exit `0` across all 4 steps | Jenkins | `ci/scripts/run-frontend-checks.sh` |
+| 8 | **Frontend checks** | `npm ci`, `typecheck`, `test:coverage` (≥ 90% all 4 metrics), and Vite build inside `node:22.20.0-bookworm-slim` (E2E is manual) | Exit `0` across all 4 steps | Jenkins | `ci/scripts/run-frontend-checks.sh` |
 | 9 | **PIT mutation tests** | Bytecode mutation testing on backend service classes (`pitest-maven:1.31.1`) | Mutation score **≥ 85%** | Jenkins | `ci/scripts/run-pit.sh` |
 | 10 | **SonarQube & Quality Gate** | Static analysis + JaCoCo XML import (`sonarqube:26.12.0.136340-community`) | Analysis `SUCCESS` & Quality Gate `OK` | Jenkins (local only) | `ci/scripts/run-sonar.sh` |
 | 11 | **Docker build** | Builds `backend/Dockerfile` (pinned Temurin `25.0.2`, Ubuntu `24.04`, `apt-get upgrade`, non-root) | `docker build` exits `0` | Jenkins | `ci/scripts/run-docker-build.sh` |
@@ -337,7 +341,7 @@ curl -sS -X POST http://127.0.0.1:8091/api/records -H "Content-Type: application
 curl -sS -X POST http://127.0.0.1:8092/api/records -H "Content-Type: application/json" \
   -d '{"type":"deal.won","actor":"Rohan","actorId":"u-2","subject":"DEAL-DEMO-1","data":{"amount":50000,"currency":"USD"}}'
 curl -sS -X POST http://127.0.0.1:8093/api/records -H "Content-Type: application/json" \
-  -d '{"type":"ticket.resolved","actor":"Neha","actorId":"u-3","subject":"TKT-DEMO-1","data":{"priority":"high"}}'
+  -d '{"type":"ticket.opened","actor":"Neha","actorId":"u-3","subject":"TKT-DEMO-1","data":{"priority":"high"}}'
 ```
 
 ### 5. Test `sample-apps`

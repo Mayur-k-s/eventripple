@@ -121,4 +121,82 @@ describe("apiClient", () => {
       apiClient.openFeedStream("tok", { onItem: vi.fn() }, new AbortController().signal),
     ).rejects.toBeInstanceOf(ApiError);
   });
+
+  it("calls all feed, template, and test-event endpoints with expected methods and URLs", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      if (init?.method === "DELETE") {
+        return new Response(null, { status: 204 });
+      }
+      return mockJsonResponse({ ok: true });
+    });
+
+    await apiClient.getFeedUpdates("tok", { since: 10, source: "billing", type: "invoice.created", limit: 20 });
+    await apiClient.getFacets("tok");
+    await apiClient.listTemplates("tok", 1, 25);
+    await apiClient.getTemplate("tok", 7);
+    await apiClient.createTemplate("tok", { eventType: "a.b", template: "hi", icon: "file", notable: false });
+    await apiClient.updateTemplate("tok", 7, { eventType: "a.b", template: "hi2", icon: "file", notable: true, version: 0 });
+    const delResult = await apiClient.deleteTemplate("tok", 7);
+    await apiClient.previewTemplateDraft("tok", { template: "hi", notable: false, sample: { data: {} } });
+    await apiClient.sendTestEvent("tok", { source: "billing", type: "a.b", occurredAt: "2026-12-28T10:00:00Z", subject: "S" });
+
+    expect(delResult).toBeUndefined();
+    expect(String(fetchMock.mock.calls[0][0])).toBe("/api/feed/updates?since=10&type=invoice.created&source=billing&limit=20");
+    expect(String(fetchMock.mock.calls[1][0])).toBe("/api/feed/facets");
+    expect(String(fetchMock.mock.calls[2][0])).toBe("/api/feed-templates?page=1&size=25");
+    expect(String(fetchMock.mock.calls[3][0])).toBe("/api/feed-templates/7");
+    expect(fetchMock.mock.calls[4][1]?.method).toBe("POST");
+    expect(fetchMock.mock.calls[5][1]?.method).toBe("PUT");
+    expect(fetchMock.mock.calls[6][1]?.method).toBe("DELETE");
+    expect(String(fetchMock.mock.calls[7][0])).toBe("/api/feed-templates/preview");
+    expect(String(fetchMock.mock.calls[8][0])).toBe("/api/events/test");
+  });
+
+  it("handles non-JSON error responses, AbortError, missing stream body, and malformed SSE JSON", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("Gateway timeout", { status: 502 }));
+    await expect(apiClient.getFeed("tok")).rejects.toMatchObject({ status: 502, code: "REQUEST_FAILED" });
+
+    const abortErr = new DOMException("aborted", "AbortError");
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(abortErr);
+    await expect(apiClient.getFeed("tok")).rejects.toBe(abortErr);
+
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("offline"));
+    await expect(apiClient.openFeedStream("tok", { onItem: vi.fn() }, new AbortController().signal)).rejects.toBeInstanceOf(NetworkError);
+
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(abortErr);
+    await expect(apiClient.openFeedStream("tok", { onItem: vi.fn() }, new AbortController().signal)).rejects.toBe(abortErr);
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(null, { status: 200 }));
+    await expect(apiClient.openFeedStream("tok", { onItem: vi.fn() }, new AbortController().signal)).rejects.toBeInstanceOf(NetworkError);
+
+    const enc = new TextEncoder();
+    const badStream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(enc.encode("event: feed_item\ndata: {not-json}\n\n"));
+        c.close();
+      },
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(badStream, { status: 200 }));
+    const onItem = vi.fn();
+    await apiClient.openFeedStream("tok", { onItem }, new AbortController().signal);
+    expect(onItem).not.toHaveBeenCalled();
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      mockJsonResponse({ extra: true }, 422),
+    );
+    await expect(apiClient.getFeed("tok")).rejects.toMatchObject({
+      status: 422,
+      code: "REQUEST_FAILED",
+      message: "Request failed (422)",
+      fieldErrors: [],
+    });
+
+    const spy = vi.spyOn(globalThis, "fetch");
+    spy.mockClear();
+    spy.mockResolvedValueOnce(
+      mockJsonResponse({ items: [], watermark: 0, hasMore: false }),
+    );
+    await apiClient.getFeedUpdates("tok", { since: 0 });
+    expect(String(spy.mock.calls[0][0])).toBe("/api/feed/updates?since=0&limit=50");
+  });
 });

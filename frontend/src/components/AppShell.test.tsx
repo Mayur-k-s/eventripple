@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { apiClient } from "../api/client";
@@ -61,5 +61,28 @@ describe("AppShell role-aware navigation", () => {
 
     await user.keyboard("{Escape}");
     expect(openBtn).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(openBtn);
+    expect(openBtn).toHaveAttribute("aria-expanded", "true");
+    const closeButtons = document.querySelectorAll('button[aria-label="Close menu"]');
+    expect(closeButtons).toHaveLength(2);
+    fireEvent.click(closeButtons[0]);
+    expect(openBtn).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(openBtn);
+    fireEvent.click(closeButtons[1]);
+    expect(openBtn).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("closes drawer on nav click and clears session on Sign out", async () => {
+    const user = userEvent.setup();
+    renderWithToken(["ADMIN"]);
+    const signOutBtn = await screen.findByRole("button", { name: "Sign out" });
+    await user.click(screen.getByRole("link", { name: "History" }));
+    expect(await screen.findByRole("heading", { name: "History" })).toBeInTheDocument();
+
+    await user.click(signOutBtn);
+    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(window.sessionStorage.getItem("eventripple.jwt")).toBeNull();
   });
 });

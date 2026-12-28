@@ -631,6 +631,47 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Docs Sync, Fresh Clone Proof & Frontend 90% Coverage (28 Dec 2026)
+
+- **Goal & what was asked:** Compare `docs/design.md` and `README.md` against current code and fix docs only (report code issues without changing code); prove a fresh clone in an isolated temp folder with separate Compose project/volume/ports (never stopping running dev servers or copying `.env`/`node_modules`); add Vitest coverage (`@vitest/coverage-v8`, pinned to match Vitest) targeting **≥ 90%** lines, statements, branches, and functions (counting unimported files, excluding only test files, test setup, and `.d.ts`), add `npm run test:coverage` with failing thresholds, run it in `ci/scripts/run-frontend-checks.sh`, update docs and `AI_LOG.md`, do not commit.
+- **Doc mismatches found & fixed (docs only; zero app/backend code changed):**
+  - `docs/design.md`: removed `TanStack Query and Virtual` (actual: React Router + Lucide + plain hooks); fixed Nginx claim (Nginx proxies `/api/**` & `/actuator/**`; Vite serves `frontend/` in dev); fixed live-feed auto-slot claim (actual: always queues behind `Show N new events`); updated Section 8 backend packages (removed planned `realtime/`, added `failedevent/`, `maintenance/`, `observability/`, `feed/stream/`); replaced unbuilt component list / bottom tabs with actual `frontend/src/` components and slide-out mobile menu drawer; replaced `MSW, axe` with Vitest + RTL + `@vitest/coverage-v8` (`≥ 90%`) and updated Playwright E2E description; updated Section 13 statuses (`Live updates`, `failed_event`, `Observability`, `Quorum queues` → `Built`); replaced Section 14 outdated `Steps 1–4, 39/39` snapshot with 28 Dec status.
+  - `README.md`: replaced outdated "backend skeleton" intro; added Node.js `22.20+` & `npm` to Prerequisites; added `npm run test:coverage` (`>= 90%`); updated `Frontend Checks` table row to `test:coverage`; fixed sample-apps Support demo `ticket.resolved` → `ticket.opened`; added fresh-DB fallback rendering / template seed note.
+  - `ci/README.md`: updated `run-frontend-checks.sh` description and checks table to `test:coverage` (`@vitest/coverage-v8@5.1.2`, `>= 90%`).
+  - *Code issues reported (not changed):* `EmitTestEventPage.test.tsx:36` matched `/42/` against default random ID/timestamp under coverage (fixed test selector only); `src/pages/PlaceholderPage.tsx` still backs `/failed` and `/deliveries`; `src/main.tsx` and `src/api/types.ts` remain included in v8 coverage (not excluded without approval).
+- **Frontend coverage (`@vitest/coverage-v8@5.1.2`, exact match to `vitest@5.1.2`, `0 vulnerabilities`, excluding only `**/*.test.{ts,tsx}`, `src/test/**`, `**/*.d.ts`):**
+  - **Before** (`14` test files, `83/84` passed, `1` flaky `/42/` match in `EmitTestEventPage.test.tsx:36`): Stmts **`84.78%`**, Branches **`79.15%`**, Funcs **`79.77%`**, Lines **`85.36%`**.
+  - **After** (`17` test files, **`116/116` passed**, exit **`0`**, `6.01s`): Stmts **`94.98%`** (`+10.20%`), Branches **`90.01%`** (`+10.86%`), Funcs **`95.58%`** (`+15.81%`), Lines **`95.29%`** (`+9.93%`).
+  - Added tests: `AuthContext.test.tsx`, `PlaceholderPage.test.tsx`, `Input.test.tsx`, plus real-behaviour expansions in `client.test.ts`, `sse.test.ts`, `AppShell.test.tsx`, `format.test.ts`, `feedDetails.test.ts`, `LiveFeedPage.test.tsx`, `HistoryPage.test.tsx`, `RuleEditorPage.test.tsx`, and `EmitTestEventPage.test.tsx`.
+  - Updated `frontend/package.json` (`test:coverage`), `frontend/vitest.config.ts` (90% thresholds on all 4 metrics), and `ci/scripts/run-frontend-checks.sh` (`npm run test:coverage`).
+- **Fresh clone proof (isolated `eventripple-fresh` Compose project, ports `3310`/`5674`/`15674`/`8089`, random fresh `.env`, no copied `.env` or `node_modules`, zero dev services stopped):**
+  - Attempt 1 failed at Flyway (`Access denied for user 'eventripple'@'172.25.0.1'`) because a leftover `eventripple-fresh_mysql-data` volume existed from an earlier run with a different password. Reset **only** `eventripple-fresh` (`down -v && up -d --wait`).
+  - Attempt 2 succeeded end-to-end: `HEALTH=200`, `READINESS=200`, `SWAGGER=200`, `POST_EVENT=202`, `FEED_OK` returned `INV-104` (`Asha · invoice.created · INV-104`, fallback because fresh DB has no templates yet), and `frontend/` `npm ci && npm run typecheck && npm run test && npm run build` passed (`14/14` files, `84/84` tests, `607ms` build).
+  - Cleaned up `eventripple-fresh` containers, volumes, and temp clone directory; all dev servers (`8081`, `8091`–`8093`, `5173`) and `eventripple-*` containers remained running untouched.
+- **Problems and fixes:**
+  1. `npx --prefix frontend vitest` ran from repo root and skipped `frontend/vitest.config.ts` → ran `./node_modules/.bin/vitest` inside `frontend/`.
+  2. `EmitTestEventPage.test.tsx:36` `getByText(/42/)` matched random text → scoped with `within(resultPanel).getByText("42")`.
+  3. Leftover `eventripple-fresh_mysql-data` volume caused `1045 Access denied` → ran `docker compose -p eventripple-fresh down -v`.
+- **Still pending:** Push/commit these uncommitted changes (incl. `test:coverage` & updated `ci/scripts/run-frontend-checks.sh`); run Jenkins on the branch with the new `Frontend Checks` stage; build UI pages for `/failed` and `/deliveries`; sample apps Step 3 (on hold).
+
+---
+
+## Merge-Commit Validation Fix in `check-commit-message.sh` (28 Dec 2026)
+
+- **Goal & what was asked:** Jenkins Build `#14` failed on `Commit Message Format` after merging PR #5 (`aa12751 Merge pull request #5 from Mayur-k-s/frontend`) because `HEAD` mode checked merge commit titles instead of the merged commits. Update `ci/scripts/check-commit-message.sh` so when `HEAD` is a merge commit, it validates every non-merge commit in `HEAD^1..HEAD^2` with the same Conventional Commits rule (failing if any is invalid) while keeping normal-commit behaviour unchanged. Test all 4 cases in a temporary repo, show exit codes, update `AI_LOG.md`, do not commit.
+- **What was built (uncommitted):**
+  - `ci/scripts/check-commit-message.sh`: extracted `check_range()`, and in `HEAD` mode counted `git rev-list --parents -n 1 HEAD` (`> 2` means merge commit → runs `check_range HEAD^1 HEAD^2`; otherwise `check_subject HEAD`).
+- **How it was verified (real command outputs, temp repo deleted afterwards):**
+  - `sh -n ci/scripts/check-commit-message.sh`: `SH_SYNTAX_OK`.
+  - Case 1 — valid normal commit (`feat(core): initial valid commit`): **`EXIT_CASE_1=0`**.
+  - Case 2 — invalid normal commit (`bad commit message`): **`EXIT_CASE_2=1`**.
+  - Case 3 — merge of valid commits (`Merge pull request #1` with `feat(ui): ...` + `fix(ui): ...`): **`EXIT_CASE_3=0`**.
+  - Case 4 — merge containing an invalid commit (`Merge pull request #2` with `feat(api): ...` + `oops forgot prefix`): **`EXIT_CASE_4=1`**.
+- **Problems and fixes:** None.
+- **Still pending:** Commit this script fix together with the uncommitted docs/coverage changes, push/merge to `main`, and re-run Jenkins Build `#15`.
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).
