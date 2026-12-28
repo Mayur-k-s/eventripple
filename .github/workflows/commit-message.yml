@@ -1,0 +1,24 @@
+name: Commit Message
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+
+permissions:
+  contents: read
+
+jobs:
+  commit-message:
+    name: Validate commit messages
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check commit messages in PR
+        run: ./ci/scripts/check-commit-message.sh "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"

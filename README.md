@@ -108,14 +108,14 @@ curl -i http://localhost:${SERVER_PORT}/actuator/health/readiness
 
 ## Test
 
-Run the build, Testcontainers integration tests, ArchUnit layer rules, and JaCoCo line-coverage gate (≥ 80%) from `backend/`:
+Run the build, Maven Enforcer, Testcontainers integration tests, ArchUnit layer rules, and JaCoCo coverage gates (≥ 95% line, ≥ 90% branch) from `backend/`:
 
 ```bash
 cd backend
 ./mvnw clean verify
 ```
 
-Run PIT mutation testing on services (≥ 60% threshold):
+Run PIT mutation testing on services (≥ 85% threshold):
 
 ```bash
 cd backend
@@ -123,6 +123,20 @@ cd backend
 ```
 
 Docker must be running so Testcontainers can start `mysql:8.4.13.1` and `rabbitmq:4.4.2-management`.
+
+## CI (Jenkins, SonarQube, GitHub Actions)
+
+All CI configuration and shared check scripts live under `ci/`. See [ci/README.md](ci/README.md) for the full check reference, local commands, and failure-fix guide.
+
+```bash
+# Start local SonarQube (http://127.0.0.1:9000) and Jenkins (http://127.0.0.1:8085)
+docker compose -f ci/docker-compose.ci.yml up -d --build --wait
+
+# Stop (preserves existing volumes and data)
+docker compose -f ci/docker-compose.ci.yml down
+```
+
+In Jenkins, set the `eventripple` job's **Script Path** to `ci/Jenkinsfile`. GitHub Actions runs 6 minimal SHA-pinned workflows from `.github/workflows/` calling the same scripts under `ci/scripts/`.
 
 ## Multi-instance stack (Nginx + 2 app instances)
 

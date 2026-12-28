@@ -1,0 +1,97 @@
+pipeline {
+    agent any
+
+    options {
+        disableConcurrentBuilds()
+    }
+
+    environment {
+        JAVA_HOME = "${env.JAVA_25_HOME ?: '/opt/java/openjdk-25'}"
+        PATH = "${env.JAVA_HOME}/bin:${env.PATH}"
+        BACKEND_IMAGE = "eventripple-backend:${env.BUILD_NUMBER}"
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Commit Message Format') {
+            steps {
+                sh './ci/scripts/check-commit-message.sh'
+            }
+        }
+
+        stage('Unchanged Flyway Files') {
+            steps {
+                sh './ci/scripts/check-flyway.sh'
+            }
+        }
+
+        stage('Gitleaks Secret Scan') {
+            steps {
+                sh './ci/scripts/run-gitleaks.sh "${BUILD_NUMBER}"'
+            }
+        }
+
+        stage('Maven Enforcer') {
+            steps {
+                sh './ci/scripts/check-versions.sh all'
+            }
+        }
+
+        stage('Tests & JaCoCo Gate') {
+            steps {
+                sh './ci/scripts/run-backend-tests.sh'
+                sh './ci/scripts/run-sample-apps-tests.sh'
+            }
+        }
+
+        stage('PIT Mutation Tests') {
+            steps {
+                sh './ci/scripts/run-pit.sh'
+            }
+        }
+
+        stage('SonarQube Analysis & Quality Gate') {
+            steps {
+                withSonarQubeEnv('sonarqube') {
+                    sh './ci/scripts/run-sonar.sh'
+                }
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+
+        stage('Docker Build') {
+            steps {
+                sh './ci/scripts/run-docker-build.sh "${BACKEND_IMAGE}"'
+            }
+        }
+
+        stage('Trivy Image Scan') {
+            steps {
+                sh './ci/scripts/run-trivy-image.sh "${BACKEND_IMAGE}"'
+            }
+        }
+
+        stage('Isolated Smoke Test') {
+            steps {
+                sh './ci/scripts/run-smoke-test.sh "${BACKEND_IMAGE}" "${BUILD_NUMBER}"'
+            }
+        }
+    }
+
+    post {
+        always {
+            sh '''
+                docker rm -f "er-smoke-app-${BUILD_NUMBER}" "er-smoke-mysql-${BUILD_NUMBER}" "er-smoke-rabbit-${BUILD_NUMBER}" >/dev/null 2>&1 || true
+                docker network rm "er-smoke-${BUILD_NUMBER}" >/dev/null 2>&1 || true
+            '''
+            archiveArtifacts artifacts: 'backend/target/site/jacoco/**,backend/target/pit-reports/**', allowEmptyArchive: true
+        }
+    }
+}
