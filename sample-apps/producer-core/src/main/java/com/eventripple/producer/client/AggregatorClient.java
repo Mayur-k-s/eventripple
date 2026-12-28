@@ -1,5 +1,7 @@
 package com.eventripple.producer.client;
 
+import com.eventripple.producer.common.ApiError;
+import com.eventripple.producer.common.FieldErrorDetail;
 import com.eventripple.producer.config.ProducerProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.http.MediaType;
@@ -7,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import tools.jackson.databind.ObjectMapper;
 
 import java.net.http.HttpClient;
 import java.time.Clock;
@@ -15,6 +18,7 @@ import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.stream.Collectors;
 
 @Component
 @EnableConfigurationProperties(ProducerProperties.class)
@@ -24,11 +28,13 @@ public class AggregatorClient {
     private final String aggregatorUrl;
     private final String serviceToken;
     private final Clock clock;
+    private final ObjectMapper objectMapper;
 
-    public AggregatorClient(ProducerProperties properties, Clock clock) {
+    public AggregatorClient(ProducerProperties properties, Clock clock, ObjectMapper objectMapper) {
         this.aggregatorUrl = properties.getAggregatorUrl().replaceAll("/+$", "");
         this.serviceToken = properties.getServiceToken();
         this.clock = clock;
+        this.objectMapper = objectMapper;
 
         HttpClient httpClient = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
@@ -63,7 +69,7 @@ public class AggregatorClient {
                 return new Sent(status);
             }
             if (status == 400 || status == 403 || status == 413) {
-                return new PermanentFailure(status, "Aggregator rejected event with HTTP " + status);
+                return new PermanentFailure(status, extractFailureReason(status, response.getBody()));
             }
             if (status == 401) {
                 return new Retryable(401, "HTTP 401 Unauthorized (token may be expired or invalid)", null);
@@ -78,6 +84,38 @@ public class AggregatorClient {
             String cause = ex.getCause() != null ? ex.getCause().getClass().getSimpleName() : ex.getClass().getSimpleName();
             return new Retryable(0, "Network error (" + cause + ")", null);
         }
+    }
+
+    String extractFailureReason(int status, String body) {
+        String fallback = "Aggregator rejected event with HTTP " + status;
+        if (body == null || body.isBlank()) {
+            return fallback;
+        }
+        try {
+            ApiError error = objectMapper.readValue(body, ApiError.class);
+            if (error == null) {
+                return fallback;
+            }
+            String fields = "";
+            if (error.fieldErrors() != null && !error.fieldErrors().isEmpty()) {
+                fields = error.fieldErrors().stream()
+                        .map(this::formatFieldError)
+                        .collect(Collectors.joining("; "));
+            }
+            if (!fields.isEmpty()) {
+                return "HTTP " + status + ": " + fields;
+            }
+            if (error.message() != null && !error.message().isBlank()) {
+                return "HTTP " + status + ": " + error.message().trim();
+            }
+            return fallback;
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
+    private String formatFieldError(FieldErrorDetail detail) {
+        return detail.field() + " " + detail.message();
     }
 
     Long parseRetryAfterSeconds(String header) {
