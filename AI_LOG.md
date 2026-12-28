@@ -335,6 +335,109 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Step 1.2 Part A Design Pass (28 Dec 2026 — Tokens, 3-column feed, repetition cleanup)
+
+- **Goal & what was asked:** Part A frontend-only design pass (stop after Part A, wait before Part B `History`, no commits):
+  - Audit all font sizes, weights, spacing, colours, and states with file & line numbers.
+  - Strictly 5 type sizes (`13, 15, 16, 18, 24px`, no `12px`; `16px` on inputs, selects, textareas) and 3 weights (`400, 500, 600`); `Sora` only for wordmark and page `<h1>`; `DM Sans` everywhere else.
+  - Strict spacing scale (`4, 8, 12, 16, 24, 32, 48px`).
+  - Colour roles: near-black event text (`#161922`), grey time/details (`#525c6e`), navy rail/primary (`#0D2C6E`), teal active/notable (`#00B3A4` / `#006B63`).
+  - Aligned 3-column desktop feed (`time | event | source`), ~56px rows with hairline dividers (no outer box), stacked on phone; no repeated person/ID.
+  - Keep `primary`, `secondary`, and `danger` buttons (remove `accent` and `ghost`); shared `loading`/disabled/hover/focus states.
+  - Keep only `Menu` and `X` (Close) icons; remove duplicate `"Live"`, middle-dot UI strings, and redundant helper text.
+  - `"Show N new events"` button on Live feed; `"Refresh"` shown only when disconnected (plus empty state); status/errors readable without colour alone.
+- **What was built (uncommitted, `frontend/` only):**
+  - `frontend/src/styles/tokens.css`, `frontend/src/styles/global.css`
+  - `frontend/src/components/{Button,Input,StatePanel,AppShell,FeedRow}.{tsx,module.css}` (`Input.tsx` also exports `Textarea`)
+  - `frontend/src/pages/{TokenGatePage,LiveFeedPage,PlaceholderPage}.{tsx,module.css}`, `frontend/src/App.tsx`
+  - Tests: added `frontend/src/components/Button.test.tsx`; updated `frontend/src/pages/LiveFeedPage.test.tsx` (now asserts single `"Live"`, no middle dots, `"Refresh"` hidden when live and visible when disconnected, `"Show N new events"`, non-colour `"Error"` label).
+- **How it was verified (real command outputs):**
+  - `npm --prefix /Users/mayur/eventripple/frontend run typecheck` (`tsc --noEmit`): exit `0`, zero errors.
+  - `npm --prefix /Users/mayur/eventripple/frontend run test` (`vitest run`): exit `0`, `Test Files 9 passed (9)`, `Tests 54 passed (54)` in `3.21s`.
+  - `npm --prefix /Users/mayur/eventripple/frontend run build` (`tsc --noEmit && vite build`): exit `0`, built in `241ms` (`dist/assets/index-CFjoSWm9.js` `285.60 kB`, `dist/assets/index-Db96jt7g.css` `19.76 kB`).
+  - Automated CSS/TSX scan (`python3`): `AUDIT CLEAN: 0 violations` (0 `12px`, 0 raw hex/`rgba`, 0 raw sizes/weights, 0 `--space-5`/`--space-10`, 0 non-`Menu`/`X` Lucide imports, 0 middle dots, 0 em dashes).
+  - WCAG contrast check (`python3`): `#161922` on `#ffffff` = `17.55:1`, `#525c6e` on `#ffffff` = `6.74:1`, `#006b63` on `#ffffff` = `6.40:1`, `#d2dcf2` on `#0d2c6e` = `9.52:1`, `#525c6e` on `#eef0f4` (disabled) = `5.91:1`, `#525c6e` on `#f3f5f8` (day heading) = `6.17:1`, `#9e1c26` on `#fdf2f2` = `7.24:1`.
+  - Visual browser check: **not run** (Chrome remote debugging unavailable; `DevToolsActivePort` missing).
+- **Problems and fixes:** None during build/test; one `python3` inline quote syntax error while checking disabled contrast, re-run cleanly.
+- **Design decisions:**
+  - Dropped `ConnectionState` prop from `AppShell` so `"Live"` lives only in the Live feed header.
+  - Used `border-left: 3px solid transparent` on standard `FeedRow` rows (teal `#00b3a4` on notable rows) so columns never shift and no `calc(... - 3px)` spacing is needed.
+  - Prefixed inline errors and status banners with explicit text (`Error:`, `Disconnected:`, `Notice:`, `Access restricted`, `Notable`) so meaning never depends on colour alone.
+- **Still pending:** User approval of Part A before starting Part B (`History` page); manual visual browser check at `360px`, `768px`, and `1440px`.
+
+---
+
+## Step 1.3 Final Polish — Live Feed, Shell & Sign-in (28 Dec 2026)
+
+- **Goal & what was asked:** Final frontend-only polish keeping exact existing colours, fonts, type sizes, and spacing tokens (no new features, icons, cards, shadows, gradients, or colours; no backend text rewrites; no commits):
+  1. Align time, event text, `"Notable"`, and source on one baseline, centred in each row.
+  2. Cap feed at `~1040px`, left-aligned with the page title.
+  3. One divider between page header and column headings.
+  4. Style `"Sign out"` like other rail items, without underline.
+  5. Remove box around phone menu button; keep `44px` target and visible focus ring.
+  6. Tabular numbers for times; identical column edges across column headings, day labels, and rows.
+  7. Sticky column and day headings while scrolling without covering focused content.
+  8. Quiet row hover; brief fading tint on newly arrived rows with no movement and `prefers-reduced-motion` support; non-clickable cursor.
+  9. Align `Load older`, loading, empty, error, and disconnected states to the same edges and spacing.
+  10. Centre sign-in form cleanly at all sizes with one clear button.
+  11. Check `360`, `768`, `1024`, and `1440px` for overflow, update tests, run typecheck/tests/build, and update `AI_LOG.md`.
+- **What was built (uncommitted, `tokens.css` unchanged):**
+  - `frontend/src/styles/global.css`: added `scroll-padding-top: 120px` (`168px` below `1024px`) so sticky headers do not cover focused elements.
+  - `frontend/src/components/AppShell.module.css`: styled `.signOutButton` identically to `.navLink` (no underline, matching hover/focus-visible); removed border on `.menuButton`/`.closeButton` while keeping `44px` target and focus ring; kept `.mainInner` left-aligned (`margin: 0; max-width: 1040px;`); respected `prefers-reduced-motion`.
+  - `frontend/src/components/FeedRow.tsx` & `frontend/src/components/FeedRow.module.css`: switched to `align-items: baseline; align-content: center;` and removed `padding-top` offsets so time, event text, `"Notable"`, and source share one baseline; added quiet hover (`--color-bg`, `cursor: default`); added `isNew` / `data-new` brief fading tint (`--color-teal-tint` → `--color-surface`, `2.2s`, no movement, disabled under `prefers-reduced-motion`).
+  - `frontend/src/components/StatePanel.module.css`: removed top border (so header divider is never doubled); aligned `border-left: 3px solid transparent` and padding with rows; matched `loadingRow` height/edges.
+  - `frontend/src/components/Button.module.css`, `frontend/src/components/Input.module.css`: added `prefers-reduced-motion` transition disabling.
+  - `frontend/src/pages/LiveFeedPage.tsx` & `frontend/src/pages/LiveFeedPage.module.css`: removed double divider between header and column headings (`.list` has no `border-top`; `.page` has no gap so column head sits flush under header divider); added sticky `.columnHead` (`top: var(--sticky-top)`, `height: 36px`) and `.dayHeading` (`top: calc(var(--sticky-top) + 36px)`); tracked `freshIds` on `"Show N new events"` with `2200ms` cleanup timer (and reset on reload/unmount); aligned `.footerActions` (`Load older`) with row edges.
+  - `frontend/src/pages/TokenGatePage.module.css`: vertically and horizontally centred `.container` (`display: flex; flex-direction: column` on `.page`, `margin: auto` on `.container`).
+  - `frontend/src/pages/LiveFeedPage.test.tsx`: checked `data-new="true"` on newly revealed rows vs `"false"` on initial rows; added fade-clear timer test (`2300ms`); changed `getAllByText("Live")` to `await findAllByText("Live")` to avoid an async timing flake between `getFeed` and stream `onOpen`.
+- **How it was verified (real command outputs):**
+  - `npm --prefix /Users/mayur/eventripple/frontend run typecheck` (`tsc --noEmit`): exit `0`, zero errors.
+  - `npm --prefix /Users/mayur/eventripple/frontend run test` (`vitest run`): exit `0`, `Test Files 9 passed (9)`, `Tests 55 passed (55)` in `3.29s`.
+  - `npm --prefix /Users/mayur/eventripple/frontend run build` (`tsc --noEmit && vite build`): exit `0`, built in `267ms` (`dist/assets/index-CgntXCfs.js` `286.11 kB`, `dist/assets/index-yhoiQFRP.css` `20.66 kB`).
+  - Automated CSS/TSX scan (`python3`): `AUDIT CLEAN: 0 violations`.
+  - Browser overflow check at `360`, `768`, `1024`, and `1440px`: **not run** (Chrome remote debugging unavailable in this session; `DevToolsActivePort` missing).
+- **Problems and fixes:**
+  - First test run failed `shows Live once and hides header Refresh while connected` (1/55) because `getFeed` painted the row one tick before the stream effect flipped `"Connecting"` → `"Live"`. Fixed test assertion to `await screen.findAllByText("Live")`.
+- **Design decisions:**
+  - Only rows revealed via `"Show N new events"` receive the brief teal tint (not initial page load or `"Load older"`), so scanning history stays calm.
+  - Set `height: 36px` on sticky `.columnHead` so sticky `.dayHeading` offsets cleanly with zero gap or overlap across `1024px+` (`top: 36px`), `768–1023px` (`top: 92px` under `56px` top bar), and `< 768px` (`top: 56px`).
+- **Still pending:** Manual visual check in a browser at `360`, `768`, `1024`, and `1440px`; user go-ahead for Part B (`History`).
+
+---
+
+## Step 2 — Icons & Part B History Page (28 Dec 2026)
+
+- **Goal & what was asked:** Frontend-only (no commits, no backend edits, no CDN):
+  1. Match Stitch-style icons using `lucide-react` (uniform size `16`, stroke `1.75`, `aria-hidden="true"`, text labels kept, no middle-dot details line): pulse mark beside `EventRipple`; icons on all 6 rail items; connection icon beside `"Live"` / `"Disconnected"`; muted icon before each feed row event text mapped from the item's `icon` field via a fixed allow-list with one neutral fallback.
+  2. Build Part B `History`: filters (`Person`, `Source`, `Type`, `From`, `To`, `Clear filters`) via `GET /api/feed` and `GET /api/feed/facets`, `actorId` or `actor` never both, URL-synced ignoring invalid values, local day bounds (`to` exclusive = start of next local day), block & warn when `from > to`, `Load older` via `nextCursor`, filter changes reset results with stale-response protection, all 6 states (`loading`, `empty`, `no matches`, `error`, failed `Load older`, failed `facets`), responsive layout (right of results `≥ 1280px`, above `768–1279px`, behind `"Filters"` toggle `< 768px`).
+  3. Add tests, run typecheck/tests/build, state what couldn't be checked visually, update `AI_LOG.md`.
+- **Real backend icon values checked:**
+  - `scripts/seed-1m.mjs`: `receipt`, `dollar`, `mail`, `alert`, `kanban`, `user-plus`, `building`, `trophy`, `ticket`, `message`, `refresh`, `check`.
+  - Backend tests & `docs/design.md`: `File`, `Note`, `Card`, `CreditCard`, `Alert`, `Receipt`.
+  - Normalized via `.trim().toLowerCase()` in `FeedItemIcon`; fallback is `CircleDot`.
+- **What was built (uncommitted, `tokens.css` unchanged):**
+  - Icons: `frontend/src/components/Icon.tsx`, updated `AppShell.{tsx,module.css}`, `FeedRow.{tsx,module.css}`, `LiveFeedPage.{tsx,module.css}` (`ICON_SIZE = 16`, `ICON_STROKE = 1.75` everywhere, including `Menu`/`X`).
+  - Shared field: added `Select` to `frontend/src/components/Input.tsx` reusing the existing `16px` / `44px` control styles.
+  - History helpers & page: `frontend/src/lib/historyFilters.ts`, `frontend/src/pages/HistoryPage.{tsx,module.css}`, wired `/history` in `frontend/src/App.tsx`; moved `max-width: var(--content-max-width)` from `AppShell.module.css` onto `LiveFeedPage.module.css` and `PlaceholderPage.module.css` so Live feed stays `1040px` while History has room for its `240px` right panel at `1280px` (`712px` results column).
+  - Tests added/updated: `frontend/src/components/Icon.test.tsx` (2), `frontend/src/lib/historyFilters.test.ts` (5), `frontend/src/pages/HistoryPage.test.tsx` (8), `frontend/src/pages/LiveFeedPage.test.tsx` (11).
+- **How it was verified (real command outputs):**
+  - `npm --prefix /Users/mayur/eventripple/frontend run typecheck` (`tsc --noEmit`): exit `0`, zero errors.
+  - `npm --prefix /Users/mayur/eventripple/frontend run test` (`vitest run`): exit `0`, `Test Files 12 passed (12)`, `Tests 70 passed (70)` in `3.74s`.
+  - `npm --prefix /Users/mayur/eventripple/frontend run build` (`tsc --noEmit && vite build`): exit `0`, built in `301ms` (`dist/assets/index-CBapVAi9.js` `304.24 kB`, `dist/assets/index-W3UgThvr.css` `24.73 kB`).
+  - Automated CSS/TSX scan (`python3`): `AUDIT CLEAN: 0 violations`.
+  - Visual browser check at `360`, `768`, `1024`, `1280`, and `1440px`: **not run** (Chrome remote debugging unavailable; `DevToolsActivePort` missing).
+- **Problems and fixes:**
+  - `edit_file` on `Input.tsx` matched both `Input` and `Textarea` and inserted `Select` twice → replaced with clean single `Select` definition.
+  - First test run had 4/70 test-selector/timing failures (all fixed without changing app behaviour): scoped empty-state `Clear filters` check to status panel, waited for `crm` option before selecting in stale-response test, queried `[aria-controls="history-filters-panel"]` directly because `display: none` hid text in jsdom accessible name, and awaited `"Live"` before pushing a stream item in `LiveFeedPage.test.tsx`.
+  - Noted non-failing React `act(...)` stderr warnings in 2 `HistoryPage.test.tsx` tests from background `getFacets` mock resolving during sync assertions.
+- **Design decisions:**
+  - Kept `Activity` strictly as the EventRipple pulse mark, `Radio` for Live feed, and `CircleDot` as the neutral fallback icon for unknown/null `item.icon`.
+  - Sent `to` as local `new Date(y, m - 1, d + 1, 0, 0, 0, 0).toISOString()` so `occurred_at < :to` includes the entire selected local end day cleanly across month/year boundaries.
+  - Guarded `HistoryPage` with both `AbortController` and a monotonic `requestIdRef` so late responses never overwrite newer filter results.
+- **Still pending:** Visual browser verification of icons, History filter layout across `360`–`1440px`, and remaining screens (`Rule editor`, `Emit test event`, `Failed events`, `Slack deliveries`).
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).

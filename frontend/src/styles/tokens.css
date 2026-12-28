@@ -1,42 +1,61 @@
 :root {
-  /* Palette */
+  /* Colour roles */
   --color-navy: #0d2c6e;
   --color-navy-hover: #0a2359;
   --color-navy-soft: #1a3f8f;
-  --color-navy-muted: #c9d5ee;
-  --color-teal-accent: #00b3a4; /* Non-text accent or on #0D2C6E only (4.98:1 AA) */
-  --color-teal-text: #006b63;   /* Accessible teal text on light backgrounds (6.13:1 AA) */
+  --color-navy-muted: #d2dcf2;          /* 9.52:1 on #0d2c6e */
+  --color-navy-divider: rgba(255, 255, 255, 0.16);
+  --color-navy-border: rgba(255, 255, 255, 0.28);
+  --color-navy-active-bg: rgba(255, 255, 255, 0.1);
+  --color-on-navy: #ffffff;             /* 13.10:1 on #0d2c6e */
+  --color-backdrop: rgba(13, 44, 110, 0.45);
+
+  --color-teal-accent: #00b3a4;         /* Non-text accent bars; 4.98:1 on #0d2c6e */
+  --color-teal-text: #006b63;           /* 6.40:1 on #ffffff */
   --color-teal-tint: #e6f6f4;
+
   --color-bg: #fafafa;
   --color-surface: #ffffff;
+  --color-surface-subtle: #f3f5f8;
   --color-border: #e7eaf0;
   --color-border-strong: #c8d0df;
-  --color-text: #0d2c6e;
-  --color-text-secondary: #3c4d6e;
-  --color-text-muted: #5a6782;
-  --color-error: #9e1c26;
+
+  --color-text: #161922;                /* Event text: 17.55:1 on #ffffff */
+  --color-text-muted: #525c6e;          /* Time & details: 6.74:1 on #ffffff */
+
+  --color-error: #9e1c26;               /* 7.93:1 on #ffffff, 7.24:1 on #fdf2f2 */
   --color-error-bg: #fdf2f2;
   --color-error-border: #e5b8bc;
-  --color-warning-bg: #f4f6fa;
-  --color-warning-border: #c8d0df;
 
-  /* Typography */
+  --color-disabled-bg: #eef0f4;
+  --color-disabled-text: #525c6e;
+
+  /* Type families: Sora ONLY for product name and page titles */
   --font-heading: "Sora", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-body: "DM Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
 
-  /* Spacing */
+  /* Type scale: strictly 5 sizes (no 12px) */
+  --text-xs: 13px;
+  --text-sm: 15px;
+  --text-md: 16px;
+  --text-lg: 18px;
+  --text-xl: 24px;
+
+  /* Type weights: strictly 3 weights */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* Spacing scale: strictly 4, 8, 12, 16, 24, 32, 48 */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
-  --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
-  --space-10: 40px;
   --space-12: 48px;
 
-  /* Radius (strict flat style: <= 4px) */
-  --radius-none: 0px;
+  /* Radii (flat, <= 4px) */
   --radius-sm: 2px;
   --radius-md: 4px;
 
@@ -44,5 +63,7 @@
   --rail-width: 240px;
   --topbar-height: 56px;
   --touch-target: 44px;
-  --content-max-width: 960px;
+  --content-max-width: 1040px;
+  --col-time: 56px;
+  --col-source: 112px;
 }

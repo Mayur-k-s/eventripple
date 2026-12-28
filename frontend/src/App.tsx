@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./auth/AuthContext";
 import { AppShell, type ConnectionState } from "./components/AppShell";
 import { StatePanel } from "./components/StatePanel";
+import { HistoryPage } from "./pages/HistoryPage";
 import { LiveFeedPage } from "./pages/LiveFeedPage";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
 import { TokenGatePage } from "./pages/TokenGatePage";
@@ -24,7 +25,7 @@ export function App() {
   }
 
   return (
-    <AppShell connectionState={connectionState}>
+    <AppShell>
       <Routes>
         <Route path="/" element={<Navigate to="/live" replace />} />
         <Route
@@ -36,15 +37,7 @@ export function App() {
             />
           }
         />
-        <Route
-          path="/history"
-          element={
-            <PlaceholderPage
-              title="History"
-              description="Filterable event history will be built in the next step."
-            />
-          }
-        />
+        <Route path="/history" element={<HistoryPage />} />
         <Route
           path="/rules"
           element={

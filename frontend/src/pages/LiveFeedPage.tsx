@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, WifiOff } from "lucide-react";
+import { Wifi, WifiOff } from "lucide-react";
 import { ApiError, apiClient } from "../api/client";
 import type { FeedItemResponse } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import type { ConnectionState } from "../components/AppShell";
 import { Button } from "../components/Button";
 import { FeedRow } from "../components/FeedRow";
+import { ICON_SIZE, ICON_STROKE } from "../components/Icon";
 import { StatePanel } from "../components/StatePanel";
 import {
   formatTime,
@@ -50,12 +51,22 @@ export function LiveFeedPage({
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [todayKey, setTodayKey] = useState<string>(() => getLocalDateKey(new Date()));
+  const [freshIds, setFreshIds] = useState<Set<number>>(() => new Set());
 
   const seenIdsRef = useRef<Set<number>>(new Set());
   const watermarkRef = useRef<number>(0);
   const hasConnectedOnceRef = useRef<boolean>(false);
+  const freshTimersRef = useRef<number[]>([]);
 
-  // Keep "Today" / "Yesterday" headings accurate across local midnight and wake-from-sleep.
+  useEffect(() => {
+    return () => {
+      for (const timer of freshTimersRef.current) {
+        window.clearTimeout(timer);
+      }
+      freshTimersRef.current = [];
+    };
+  }, []);
+
   useEffect(() => {
     const syncToday = () => {
       const nextKey = getLocalDateKey(new Date());
@@ -125,7 +136,6 @@ export function LiveFeedPage({
     [token, queueIncomingItems],
   );
 
-  // Initial feed fetch
   useEffect(() => {
     if (!token) {
       return;
@@ -135,6 +145,7 @@ export function LiveFeedPage({
     setLoadError(null);
     setOlderError(null);
     setPendingItems([]);
+    setFreshIds(new Set());
     seenIdsRef.current = new Set();
     watermarkRef.current = 0;
     hasConnectedOnceRef.current = false;
@@ -169,7 +180,6 @@ export function LiveFeedPage({
     return () => controller.abort();
   }, [token, reloadNonce, handleUnauthorized]);
 
-  // Live stream connection with reconnect & catch-up
   useEffect(() => {
     if (!token || loadState !== "ready") {
       return;
@@ -259,9 +269,30 @@ export function LiveFeedPage({
   ]);
 
   function handleShowPending() {
+    const revealedIds = pendingItems.map((item) => item.id);
     setItems((current) => [...pendingItems, ...current].sort(compareNewestFirst));
     setPendingItems([]);
     setLastUpdated(new Date().toISOString());
+
+    if (revealedIds.length > 0) {
+      setFreshIds((prev) => {
+        const next = new Set(prev);
+        for (const id of revealedIds) {
+          next.add(id);
+        }
+        return next;
+      });
+      const timer = window.setTimeout(() => {
+        setFreshIds((prev) => {
+          const next = new Set(prev);
+          for (const id of revealedIds) {
+            next.delete(id);
+          }
+          return next;
+        });
+      }, 2200);
+      freshTimersRef.current.push(timer);
+    }
   }
 
   async function handleLoadOlder() {
@@ -294,28 +325,43 @@ export function LiveFeedPage({
   }
 
   const pendingLabel =
-    pendingItems.length === 1 ? "1 new event" : `${pendingItems.length} new events`;
+    pendingItems.length === 1
+      ? "Show 1 new event"
+      : `Show ${pendingItems.length} new events`;
+
+  const statusText =
+    connectionState === "live"
+      ? "Live"
+      : connectionState === "connecting"
+        ? "Connecting"
+        : "Disconnected";
+
+  const statusClass =
+    connectionState === "live"
+      ? styles.statusLive
+      : connectionState === "disconnected"
+        ? styles.statusDisconnected
+        : styles.statusConnecting;
 
   return (
     <section className={styles.page} aria-labelledby="live-feed-heading">
       <header className={styles.header}>
         <div className={styles.titleGroup}>
-          <h1 id="live-feed-heading" className={styles.title}>
-            Live feed
-          </h1>
-          <p className={`${styles.statusLine} tabular`}>
-            {connectionState === "live" ? (
-              <span className={styles.liveLabel}>Live</span>
-            ) : connectionState === "connecting" ? (
-              <span>Connecting</span>
-            ) : (
-              <span>Disconnected</span>
-            )}
-            {lastUpdated ? ` · Updated ${formatTime(lastUpdated)}` : ""}
-          </p>
+          <h1 id="live-feed-heading">Live feed</h1>
+          <div className={`${styles.statusRow} tabular`}>
+            <span className={statusClass}>
+              {connectionState === "live" ? (
+                <Wifi size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              ) : connectionState === "disconnected" ? (
+                <WifiOff size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              ) : null}
+              {statusText}
+            </span>
+            {lastUpdated ? <span>Updated {formatTime(lastUpdated)}</span> : null}
+          </div>
         </div>
-        {loadState === "ready" && items.length > 0 ? (
-          <Button variant="ghost" onClick={() => setReloadNonce((n) => n + 1)}>
+        {loadState === "ready" && connectionState === "disconnected" ? (
+          <Button variant="secondary" onClick={() => setReloadNonce((n) => n + 1)}>
             Refresh
           </Button>
         ) : null}
@@ -323,14 +369,13 @@ export function LiveFeedPage({
 
       {connectionState === "disconnected" && loadState === "ready" ? (
         <div className={styles.disconnectedBanner} role="alert">
-          <WifiOff className={styles.bannerIcon} size={18} strokeWidth={1.75} aria-hidden="true" />
-          <span>Connection lost. New events will appear when you reconnect.</span>
+          <strong>Disconnected:</strong> Connection lost. New events will appear when you reconnect.
         </div>
       ) : null}
 
       {pendingItems.length > 0 ? (
         <div className={styles.newEventsBar}>
-          <Button variant="accent" onClick={handleShowPending}>
+          <Button variant="primary" onClick={handleShowPending}>
             {pendingLabel}
           </Button>
         </div>
@@ -355,6 +400,11 @@ export function LiveFeedPage({
       ) : (
         <>
           <div className={styles.list} aria-label="Feed events">
+            <div className={styles.columnHead} aria-hidden="true">
+              <span>Time</span>
+              <span>Event</span>
+              <span className={styles.columnSource}>Source</span>
+            </div>
             {dayGroups.map((group) => (
               <section
                 key={group.dateKey}
@@ -365,7 +415,7 @@ export function LiveFeedPage({
                   {group.heading}
                 </h2>
                 {group.items.map((item) => (
-                  <FeedRow key={item.id} item={item} />
+                  <FeedRow key={item.id} item={item} isNew={freshIds.has(item.id)} />
                 ))}
               </section>
             ))}
@@ -373,15 +423,19 @@ export function LiveFeedPage({
 
           {olderError ? (
             <div className={styles.loadOlderError} role="alert">
-              <AlertCircle size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span>{olderError}</span>
+              <strong>Error:</strong> {olderError}
             </div>
           ) : null}
 
           {nextCursor ? (
             <div className={styles.footerActions}>
-              <Button variant="secondary" onClick={() => void handleLoadOlder()} disabled={loadingOlder}>
-                {loadingOlder ? "Loading…" : "Load older"}
+              <Button
+                variant="secondary"
+                onClick={() => void handleLoadOlder()}
+                loading={loadingOlder}
+                loadingLabel="Loading..."
+              >
+                Load older
               </Button>
             </div>
           ) : null}

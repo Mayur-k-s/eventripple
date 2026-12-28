@@ -9,7 +9,7 @@ export function PlaceholderPage({ title, description }: PlaceholderPageProps) {
   return (
     <section className={styles.page}>
       <header className={styles.header}>
-        <h1 className={styles.title}>{title}</h1>
+        <h1>{title}</h1>
       </header>
       <div className={styles.panel}>
         <p>{description}</p>
