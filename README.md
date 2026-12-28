@@ -95,6 +95,67 @@ curl -i -X POST "http://localhost:${SERVER_PORT}/api/events" \
   }'
 ```
 
+## Frontend (React + TypeScript + Vite)
+
+The UI lives in `frontend/` and runs with Vite on `http://localhost:5173`. In development, Vite proxies `/api` requests to `http://127.0.0.1:8081` (override with `VITE_API_PROXY_TARGET`).
+
+### 1. Start the frontend
+
+Make sure the backend is already running (Step 3 of **Start** above), then:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`.
+
+### 2. Mint admin and member tokens
+
+From the repository root (with `JWT_SECRET` set in `.env`):
+
+```bash
+set -a; source .env; set +a
+node scripts/mint-dev-token.mjs admin   # Admin: full navigation (6 items)
+node scripts/mint-dev-token.mjs user    # Member: Live feed, History, Rule editor (3 items)
+```
+
+Paste either token into the sign-in screen. Tokens are kept in `sessionStorage` for that browser tab only and sent strictly in the `Authorization` header. `SERVICE`-only tokens (`billing`, `crm`, `support`) are rejected on the sign-in screen with `"Use an admin or member token to sign in."`
+
+### 3. Send sample events so the Live feed shows data
+
+Use a `billing` service token with `POST /api/events`, or an `admin` token with `POST /api/events/test` (note: `occurredAt` cannot be more than 5 minutes in the future):
+
+```bash
+set -a; source .env; set +a
+ADMIN_TOKEN=$(node scripts/mint-dev-token.mjs admin)
+NOW_UTC=$(date -u +"%Y-%m-%dT%H:%M:%S.000Z")
+
+curl -i -X POST "http://localhost:${SERVER_PORT:-8081}/api/events/test" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"id\": \"ui-demo-1\",
+    \"source\": \"billing\",
+    \"type\": \"payment.received\",
+    \"occurredAt\": \"${NOW_UTC}\",
+    \"actor\": \"Asha\",
+    \"actorId\": \"u-1\",
+    \"subject\": \"Acme\",
+    \"data\": { \"amount\": 12000, \"currency\": \"INR\" }
+  }"
+```
+
+### 4. Frontend checks
+
+```bash
+cd frontend
+npm run typecheck
+npm run test
+npm run build
+```
+
 ## Check health
 
 Only the `health` Actuator endpoint is exposed (with full details enabled in `dev` only). Using `SERVER_PORT` from your `.env` (default `8081` in `.env.example`):
