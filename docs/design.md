@@ -69,7 +69,7 @@ flowchart LR
   L --> K[Slack webhook]
 ```
 
-The relay, worker and Slack sender run inside the same application as the API. A config flag can split them into separate worker containers later without code changes. Nginx serves the React build, load balances the API, limits request rate and body size, and ends TLS.
+The relay, worker and Slack sender run inside the same application as the API. A config flag can split them into separate worker containers later without code changes. Nginx load balances the API (`/api/**`, `/actuator/**`), disables SSE proxy buffering, limits request rate and body size, and ends TLS in deployment. In local dev, the React app is served separately by Vite (`http://localhost:5173`, proxying `/api` to the backend).
 
 ### One request, traced
 
@@ -99,7 +99,7 @@ sequenceDiagram
 | Java 25, Spring Boot 4.2 (use your team’s 3.x if that is the standard) | Current line, supported by springdoc 3.3 | Newer APIs than most tutorials and AI answers |
 | MySQL 8.4 LTS, Flyway | Required by you; versioned schema | Partitioning limits keys and foreign keys |
 | RabbitMQ + outbox | Per-message retry and dead-lettering; publisher-subscriber | An extra container and a relay to write |
-| React, TypeScript, Vite, TanStack Query and Virtual | Caching, cursor paging, smooth long lists | Learning curve |
+| React, TypeScript, Vite, React Router, Lucide | Routing, cursor paging, accessible flat UI with no extra data-fetching library | Manual request cancellation and dedup |
 | Polling every 3 s *(superseded — planned change)* | Replaced by SSE + fanout (planned); polling `GET /api/feed/updates` remains as reconnect/fallback | Extra empty requests when idle |
 | SSE with RabbitMQ fanout *(planned)* | One-way live push across multiple instances without Redis | Fetch-based SSE client (JWT), 25 s heartbeat, proxy buffering off |
 | Quorum queues *(planned)* | Safer replicated queues, delivery limit, at-least-once dead-lettering | Existing classic queues must be deleted and redeclared |
@@ -226,7 +226,7 @@ History uses a keyset cursor on (occurred\_at, id). New arrivals cannot shift or
 
 **Reconnect and polling fallback.** The SSE `id` field is **not** the recovery watermark, because database IDs can commit out of order. On reconnect (or when SSE is unavailable), the client calls `GET /api/feed/updates?since=<lastWatermark>` using its last watermark from `/api/feed` or `/api/feed/updates` (the highest id among rows older than 5 seconds, with a 3 second feed transaction timeout). Clients deduplicate by `id` and ignore items they already have.
 
-At the top of the page, new items slot into their time position. When scrolled down, a “N new events” banner appears instead.
+New live items arriving over SSE always queue behind a **“Show N new events”** button so rows never jump while reading. Clicking it reveals them in time order with a brief fading tint.
 
 ### Rendering
 
@@ -272,14 +272,16 @@ LIMIT 51;
 
 ```text
 com.eventripple.activityfeed
-  config/      rabbit, clock, jackson, messaging properties, scheduling (security, openapi planned)
-  event/       controller, service, repository, dto, mapper, entity
-  feed/        controller, service, repository, dto  (planned)
-  template/    entity, repository, render/ (controller, service, dto, mapper planned)
-  notify/      FeedNotifier, SlackNotifier, MockNotifier, delivery  (planned)
-  realtime/    SSE stream controller, fanout listener, heartbeat  (planned)
-  messaging/   outbox relay, consumer, render/attempt services (DLQ/replay service planned)
-  common/      errors, max body size filter (pagination planned)
+  common/         errors, max body size filter, event type validation, pagination
+  config/         rabbit, clock, jackson, messaging/slack/security/openapi properties, scheduling
+  event/          controller, service, repository, dto, mapper, entity
+  failedevent/    controller, service, repository, dto, mapper, entity (DLQ list & replay)
+  feed/           controller, service, repository, dto, stream/ (SSE fanout & virtual threads)
+  maintenance/    partition creation & 7-day outbox cleanup jobs (GET_LOCK)
+  messaging/      outbox relay, consumer, DLQ consumer, sweeper, render/attempt services
+  notify/         controller, service (FeedNotifier, Slack/Mock, NotificationSender), dto, mapper, entity
+  observability/  Micrometer metrics (queue depth, DLQ, outbox backlog, failures)
+  template/       controller, service, repository, dto, mapper, entity, render/
 ```
 
 | Principle or pattern | Where it shows |
@@ -367,7 +369,9 @@ PHONE
   One column, text tabs at the bottom, "Filters" opens a flat sheet.
 ```
 
-**Components:** AppShell, FilterRail, FeedList (virtualised), FeedRow, NewEventsBar, EventDrawer, RuleList, RuleForm, Preview, EventForm, StatusLine, LoadingRows, EmptyState, ErrorState, Notice, TokenGate.
+**Phone navigation:** single column with a slide-out menu drawer (top bar button, backdrop, and Escape close), and a toggleable Filters panel on History.
+
+**Implemented components (`frontend/src/`):** `AppShell`, `Button`, `FeedRow`, `Icon`, `Input` (`Input`, `Textarea`, `Select`), `StatePanel`, `TokenGatePage`, `LiveFeedPage`, `HistoryPage`, `RuleEditorPage`, `EmitTestEventPage`, `PlaceholderPage` (used for admin-only `/failed` and `/deliveries` until built).
 
 ### Copy
 
@@ -385,8 +389,8 @@ Keyboard use, a visible navy focus ring, labelled inputs and politely announced 
 | Integration | Spring Boot Test, Testcontainers (MySQL, RabbitMQ), WireMock | Every API with success and failure paths |
 | Architecture | ArchUnit | Layer rules, no entities in controllers |
 | Quality gates | JaCoCo 95%+ lines & 90%+ branches, PIT 85%+ on services, SonarQube in Docker | Build fails below the gate |
-| Frontend | Vitest, Testing Library, MSW, axe | Components, states, banner, filters, accessibility |
-| E2E | Playwright | Create rule, emit, see in history; history filters; three runs, no fixed sleeps |
+| Frontend | Vitest, React Testing Library, `@vitest/coverage-v8` | Components, states, filters, SSE/reconnect, ≥ 90% lines/statements/branches/functions |
+| E2E | Playwright (isolated `eventripple_e2e` DB) | Key flow (template + live SSE without reload); History filters & combination; 3 consecutive runs, no fixed sleeps |
 | Load | k6 | p95 for feed and ingest at 10 lakh rows |
 
 ### Edge cases that must have a test
@@ -421,16 +425,16 @@ Keyboard use, a visible navy focus ring, labelled inputs and politely announced 
 
 | Change | Before | After | Why | What it improves | What it costs | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| Live updates | 3 s polling only | SSE over RabbitMQ fanout published after commit; fetch client with JWT, 25 s heartbeat, no proxy buffering; `GET /api/feed/updates` on reconnect & fallback; client dedupes by `id` | Push new lines immediately across multiple instances | Lower latency and fewer idle requests | Extra fanout exchange, SSE connection handling, proxy buffering config | Planned |
-| Sample producers | Simple emitter script | Three sample apps (`billing`, `crm`, `support`) from one multi-module codebase (`sample-apps/`), each Spring Boot with a shared plain HTML/CSS/JS page served from `producer-core`, own MySQL schema & outbox | Demonstrate real cross-service outbox flow end to end without an extra frontend build | Stronger review demo matching production setup; no Node/Vite needed for sample apps | Extra Java build, Compose, and maintenance effort | In progress (backends + shared static UI) |
-| Dead-letter visibility & replay | Optional `activity_event?status=FAILED` retry only | `failed_event` table (new MySQL migration) with `GET /api/failed-events` and admin-only `POST /api/failed-events/{id}/replay`; stores broken messages with `event_id = NULL` and raw `payload TEXT` | Queues are hard to search and replay; malformed messages have no `activity_event` row | Searchable failure history and one-click replay | New migration, table, and replay state handling | Planned |
-| Observability | Health/readiness endpoints only | Sender `event_id` in every log line (MDC) + queue, DLQ, outbox backlog, and failure metrics | Trace one event end to end and spot stuck pipelines | Faster debugging and operational readiness | Small logging filter and Micrometer wiring | Planned |
-| RabbitMQ queue durability | Classic durable queues | Durable quorum queues, `x-delivery-limit: 5` on work queue, at-least-once dead-lettering (`reject-publish` overflow) on retry queues | Better replication safety and poison-message protection | Higher reliability under broker/worker faults | Existing classic queues must be deleted and redeclared | Planned |
+| Live updates | 3 s polling only | SSE over RabbitMQ fanout published after commit; fetch client with JWT, 25 s heartbeat, no proxy buffering; `GET /api/feed/updates` on reconnect & fallback; client dedupes by `id` | Push new lines immediately across multiple instances | Lower latency and fewer idle requests | Extra fanout exchange, SSE connection handling, proxy buffering config | Built (Phase 6) |
+| Sample producers | Simple emitter script | Three sample apps (`billing`, `crm`, `support`) from one multi-module codebase (`sample-apps/`), each Spring Boot with a shared plain HTML/CSS/JS page served from `producer-core`, own MySQL schema & outbox | Demonstrate real cross-service outbox flow end to end without an extra frontend build | Stronger review demo matching production setup; no Node/Vite needed for sample apps | Extra Java build, Compose, and maintenance effort | Backends + shared static UI built (Steps 1–2 verified; Compose/Dockerfile pending) |
+| Dead-letter visibility & replay | Optional `activity_event?status=FAILED` retry only | `failed_event` table (new MySQL migration) with `GET /api/failed-events` and admin-only `POST /api/failed-events/{id}/replay`; stores broken messages with `event_id = NULL` and raw `payload TEXT` | Queues are hard to search and replay; malformed messages have no `activity_event` row | Searchable failure history and one-click replay | New migration, table, and replay state handling | Built (Phase 8; UI placeholder) |
+| Observability | Health/readiness endpoints only | Sender `event_id` in every log line (MDC) + queue, DLQ, outbox backlog, and failure metrics | Trace one event end to end and spot stuck pipelines | Faster debugging and operational readiness | Small logging filter and Micrometer wiring | Built (Phase 4) |
+| RabbitMQ queue durability | Classic durable queues | Durable quorum queues, `x-delivery-limit: 5` on work queue, at-least-once dead-lettering (`reject-publish` overflow) on retry queues | Better replication safety and poison-message protection | Higher reliability under broker/worker faults | Existing classic queues must be deleted and redeclared | Built (Phase 4) |
 | Doc/code alignment | Mentioned MapStruct, `INSERT IGNORE` for facets, 10 parallel requests, unbuilt packages | Hand-written mappers (`EventMapper`), `ON DUPLICATE KEY UPDATE`, 20 parallel requests, accurate package status | Keep design doc truthful to the codebase | No misleading claims at review | Minor doc upkeep | Done |
 
 ## 14. Build plan and open questions
 
-**Completed (Steps 1–4, `39/39` tests passing):** project setup, MySQL `V1`–`V7` schema (with monthly partitions, `actor_id`, `feed_facet`, `utf8mb4_0900_bin`), `POST /api/events` & `/test` (with dedup hashing, `BigDecimal`, 64 KB filter), `OutboxRelay` (`SKIP LOCKED`, shared 5 s confirm deadline), `EventConsumer` (4 attempts, 5 s/30 s/2 m TTL retry queues, DLQ), `TemplateRenderer`, and DB-only `/actuator/health/readiness`.
+**Current status (28 Dec 2026):** Backend (`V1`–`V8`, ingest, outbox/relay, quorum queues, sweeper, maintenance, templates, feed/updates/facets/SSE, Slack sender, JWT security, MDC/metrics, `failed_event` replay, ArchUnit, JaCoCo ≥ 95%/90%, PIT ≥ 85%), main React dashboard (`TokenGate`, `LiveFeed`, `History`, `RuleEditor`, `EmitTestEvent`, Vitest ≥ 90% coverage, Playwright E2E on `eventripple_e2e`), multi-module `sample-apps/` (backends + shared static HTML/CSS/JS UI verified live), local SonarQube/Jenkins (`ci/`), and GitHub Actions (6 workflows) are built. **Still pending:** UI screens for Failed events and Slack deliveries (currently placeholders), sample apps Compose/Dockerfile (Step 3), Jenkins build running the updated `ci/Jenkinsfile` on `main`, and optional cloud deployment.
 
 **Remaining build order** *(required features first, then SSE, sample apps, replay)*:
 

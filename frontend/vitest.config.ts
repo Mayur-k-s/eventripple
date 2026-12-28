@@ -11,5 +11,17 @@ export default defineConfig({
     css: true,
     restoreMocks: true,
     clearMocks: true,
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: ["**/*.test.{ts,tsx}", "src/test/**", "**/*.d.ts"],
+      reporter: ["text", "html"],
+      thresholds: {
+        lines: 90,
+        statements: 90,
+        branches: 90,
+        functions: 90,
+      },
+    },
   },
 });

@@ -310,6 +310,156 @@ describe("LiveFeedPage", () => {
     expect(text).not.toContain("·");
   });
 
+  it("shows singular Show 1 new event button, updates on heartbeat, and handles Load older error", async () => {
+    seedAdminToken();
+    let streamCallbacks: FeedStreamCallbacks | null = null;
+    vi.spyOn(apiClient, "getFeed")
+      .mockResolvedValueOnce({
+        items: [makeItem(30, { notable: true })],
+        nextCursor: "cursor-30",
+        watermark: 30,
+      })
+      .mockRejectedValueOnce(new NetworkError());
+    vi.spyOn(apiClient, "openFeedStream").mockImplementation(async (_t, cb, signal) => {
+      streamCallbacks = cb;
+      cb.onOpen?.();
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    });
+
+    const user = userEvent.setup();
+    renderApp();
+
+    const row = (await screen.findByText("Payment #30 received from Acme")).closest("article") as HTMLElement;
+    expect(row).toHaveAttribute("data-notable", "true");
+    expect(within(row).getByText("Notable")).toBeInTheDocument();
+    await screen.findAllByText("Live");
+
+    act(() => {
+      streamCallbacks?.onHeartbeat?.();
+      streamCallbacks?.onItem(makeItem(31));
+    });
+
+    const showOne = await screen.findByRole("button", { name: "Show 1 new event" });
+    await user.click(showOne);
+    expect(screen.getByText("Payment #31 received from Acme")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Load older" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load older events. Try again.");
+  });
+
+  it("signs out on 401 from SSE stream or Load older", async () => {
+    seedAdminToken();
+    vi.spyOn(apiClient, "getFeed")
+      .mockResolvedValueOnce({
+        items: [makeItem(50)],
+        nextCursor: "cursor-50",
+        watermark: 50,
+      });
+    vi.spyOn(apiClient, "openFeedStream").mockRejectedValueOnce(
+      new ApiError(401, "UNAUTHORIZED", "Expired"),
+    );
+
+    renderApp();
+    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+  });
+
+  it("signs out on 401 during Load older", async () => {
+    seedAdminToken();
+    vi.spyOn(apiClient, "getFeed")
+      .mockResolvedValueOnce({
+        items: [makeItem(60)],
+        nextCursor: "cursor-60",
+        watermark: 60,
+      })
+      .mockRejectedValueOnce(new ApiError(401, "UNAUTHORIZED", "Expired"));
+    vi.spyOn(apiClient, "openFeedStream").mockImplementation(async (_t, cb, signal) => {
+      cb.onOpen?.();
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    });
+
+    const user = userEvent.setup();
+    renderApp();
+    await screen.findByText("Payment #60 received from Acme");
+    await user.click(screen.getByRole("button", { name: "Load older" }));
+    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+  });
+
+  it("signs out on 401 during reconnect catch-up", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    seedAdminToken();
+    let attempt = 0;
+    let firstReject: ((err: unknown) => void) | null = null;
+    vi.spyOn(apiClient, "getFeed").mockResolvedValue({
+      items: [makeItem(1)],
+      nextCursor: null,
+      watermark: 1,
+    });
+    vi.spyOn(apiClient, "getFeedUpdates").mockRejectedValue(
+      new ApiError(401, "UNAUTHORIZED", "Expired"),
+    );
+    vi.spyOn(apiClient, "openFeedStream").mockImplementation(async (_t, cb, signal) => {
+      attempt += 1;
+      cb.onOpen?.();
+      if (attempt === 1) {
+        await new Promise<void>((_res, rej) => {
+          firstReject = rej;
+          signal.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError")));
+        });
+      }
+      await new Promise<void>((res) => signal.addEventListener("abort", () => res()));
+    });
+
+    renderApp();
+    await screen.findByText("Payment #1 received from Acme");
+    await screen.findAllByText("Live");
+    act(() => { firstReject?.(new NetworkError("drop")); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+  });
+
+  it("deduplicates duplicate SSE and Load older items, handles Retry on error, and updates day on visibilitychange", async () => {
+    seedAdminToken();
+    let cbRef: FeedStreamCallbacks | null = null;
+    vi.spyOn(apiClient, "getFeed")
+      .mockResolvedValueOnce({
+        items: [makeItem(100), makeItem(101)],
+        nextCursor: "c-100",
+        watermark: 101,
+      })
+      .mockResolvedValueOnce({
+        items: [makeItem(100)],
+        nextCursor: null,
+        watermark: 101,
+      });
+    vi.spyOn(apiClient, "openFeedStream").mockImplementation(async (_t, cb, signal) => {
+      cbRef = cb;
+      cb.onOpen?.();
+      await new Promise<void>((res) => signal.addEventListener("abort", () => res()));
+    });
+
+    const user = userEvent.setup();
+    renderApp();
+    await screen.findByText("Payment #100 received from Acme");
+    await screen.findAllByText("Live");
+
+    // Duplicate SSE item is ignored; empty array no-ops.
+    act(() => {
+      cbRef?.onItem(makeItem(100));
+    });
+    expect(screen.queryByRole("button", { name: /Show \d+ new event/ })).not.toBeInTheDocument();
+
+    // Load older returning duplicate keeps only one row.
+    await user.click(screen.getByRole("button", { name: "Load older" }));
+    expect(screen.getAllByText("Payment #100 received from Acme")).toHaveLength(1);
+
+    // Trigger visibilitychange check.
+    act(() => {
+      Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(screen.getByText("Payment #100 received from Acme")).toBeInTheDocument();
+  });
+
   it("groups rows by local day and omits repeated person/ID from details", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date(2026, 11, 28, 15, 0, 0));

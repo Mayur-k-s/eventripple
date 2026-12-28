@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   formatDayHeading,
+  formatShortTime,
+  formatTime,
   getLocalDateKey,
   groupItemsByLocalDay,
   msUntilNextLocalMidnight,
@@ -73,5 +75,19 @@ describe("msUntilNextLocalMidnight", () => {
   it("clamps to at least 1000ms to avoid busy loops", () => {
     const rightAtMidnight = new Date(2026, 11, 28, 23, 59, 59, 900);
     expect(msUntilNextLocalMidnight(rightAtMidnight)).toBe(1000);
+  });
+
+  it("handles invalid date strings and unknown date groups cleanly", () => {
+    expect(formatTime("not-a-date")).toBe("not-a-date");
+    expect(formatShortTime("not-a-date")).toBe("not-a-date");
+    expect(formatDayHeading("invalid-key", "2026-12-28")).toBe("invalid-key");
+    const groups = groupItemsByLocalDay(
+      [
+        { id: 1, occurredAt: "bad-iso" },
+        { id: 2, occurredAt: localIso(2026, 12, 28, 10, 0) },
+      ],
+      "2026-12-28",
+    );
+    expect(groups.map((g) => g.heading)).toEqual(["Today", "Unknown date"]);
   });
 });

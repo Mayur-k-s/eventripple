@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, NetworkError, apiClient } from "../api/client";
@@ -32,9 +32,10 @@ describe("EmitTestEventPage", () => {
 
     await user.click(screen.getByRole("button", { name: "Send event" }));
 
-    expect(await screen.findByText("Event accepted")).toBeInTheDocument();
-    expect(screen.getByText(/42/)).toBeInTheDocument();
-    expect(screen.getByText(/RECEIVED/)).toBeInTheDocument();
+    const heading = await screen.findByText("Event accepted");
+    const resultPanel = heading.closest("[role='status']") as HTMLElement;
+    expect(within(resultPanel).getByText("42")).toBeInTheDocument();
+    expect(within(resultPanel).getByText("RECEIVED")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open Live feed" })).toHaveAttribute("href", "/live");
 
     const sentPayload = sendSpy.mock.calls[0][1];
@@ -184,5 +185,35 @@ describe("EmitTestEventPage", () => {
 
     await user.click(screen.getByRole("button", { name: "Send event" }));
     expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+  });
+
+  it("resets form on New event, handles invalid JSON syntax, and accepts blank optional fields", async () => {
+    seedToken(["ADMIN"]);
+    const sendSpy = vi.spyOn(apiClient, "sendTestEvent").mockResolvedValue({ eventId: 99, status: "RECEIVED" });
+    const user = userEvent.setup();
+    renderWithDataRouter("/emit");
+
+    fireEvent.change(screen.getByLabelText("Data (JSON)"), { target: { value: "{broken" } });
+    await user.click(screen.getByRole("button", { name: "Send event" }));
+    expect(await screen.findByText(/must be valid JSON/i)).toBeInTheDocument();
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Source"), { target: { value: "crm" } });
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "deal.won" } });
+    fireEvent.change(screen.getByLabelText("Actor"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Actor ID"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Occurred at (ISO-8601)"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Data (JSON)"), { target: { value: "" } });
+    await user.click(screen.getByRole("button", { name: "Send event" }));
+    expect(await screen.findByText("Event accepted")).toBeInTheDocument();
+    expect(sendSpy.mock.calls[0][1].source).toBe("crm");
+    expect(sendSpy.mock.calls[0][1].type).toBe("deal.won");
+    expect(sendSpy.mock.calls[0][1].actor).toBeUndefined();
+    expect(sendSpy.mock.calls[0][1].data).toBeUndefined();
+
+    await user.click(screen.getByRole("button", { name: "New event" }));
+    expect(screen.getByRole("button", { name: "Send event" })).toBeEnabled();
+    expect(screen.queryByText("Event accepted")).not.toBeInTheDocument();
   });
 });
