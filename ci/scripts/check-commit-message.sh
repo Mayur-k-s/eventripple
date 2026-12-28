@@ -13,7 +13,7 @@ check_subject() {
     fi
 }
 
-if [ "$#" -eq 2 ]; then
+check_range() {
     base="$1"
     head="$2"
     commits=$(git rev-list --no-merges "${base}..${head}")
@@ -24,8 +24,18 @@ if [ "$#" -eq 2 ]; then
     for c in $commits; do
         check_subject "$c"
     done
+}
+
+if [ "$#" -eq 2 ]; then
+    check_range "$1" "$2"
 else
-    check_subject HEAD
+    parent_count=$(git rev-list --parents -n 1 HEAD | wc -w | tr -d ' ')
+    if [ "$parent_count" -gt 2 ]; then
+        echo "HEAD is a merge commit; validating non-merge commits in HEAD^1..HEAD^2."
+        check_range "HEAD^1" "HEAD^2"
+    else
+        check_subject HEAD
+    fi
 fi
 
 echo "Commit message check passed."
