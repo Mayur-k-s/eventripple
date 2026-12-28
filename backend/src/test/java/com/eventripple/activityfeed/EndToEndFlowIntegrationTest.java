@@ -244,7 +244,7 @@ class EndToEndFlowIntegrationTest {
         assertThat(statuses).containsExactly("SENT", "SENT", "SENT");
 
         JsonNode notifications = jsonMapper.readTree(
-                send("GET", "/api/notifications?page=0&size=10", null, TestJwtHelper.userToken()).body());
+                send("GET", "/api/notifications?page=0&size=10", null, TestJwtHelper.adminToken()).body());
         assertThat(notifications.get("items")).hasSize(3);
     }
 

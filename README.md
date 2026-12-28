@@ -124,9 +124,37 @@ cd backend
 
 Docker must be running so Testcontainers can start `mysql:8.4.13.1` and `rabbitmq:4.4.2-management`.
 
-## CI (Jenkins, SonarQube, GitHub Actions)
+## CI (13 Checks: Jenkins, SonarQube, GitHub Actions)
 
-All CI configuration and shared check scripts live under `ci/`. See [ci/README.md](ci/README.md) for the full check reference, local commands, and failure-fix guide.
+All CI configuration and shared check scripts live under `ci/`. See [ci/README.md](ci/README.md) for local commands, report URLs, and how to fix each failure.
+
+- **Total unique checks:** **13**
+  - **11** run in local Jenkins ([ci/Jenkinsfile](ci/Jenkinsfile))
+  - **6** run as GitHub Actions workflows (`.github/workflows/` — required at repo root by GitHub)
+  - **12** shared shell scripts live in `ci/scripts/` (PR title uses a GitHub Action directly)
+
+| # | Check | What it verifies | Pass condition | Runs in | Script / file |
+|---:|---|---|---|---|---|
+| 1 | **PR title** | Conventional Commits PR title (`feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `build`, `ci`, `perf`) | Matches allowed prefix + subject | GitHub PR | `.github/workflows/pr-title.yml` |
+| 2 | **Commit message** | Conventional Commits subject (`HEAD` on Jenkins; all non-merge commits in PR on GitHub) | Regex match on every checked commit | Jenkins, GitHub PR | `ci/scripts/check-commit-message.sh`, `.github/workflows/commit-message.yml` |
+| 3 | **Flyway unchanged** | SHA-256 of all 9 existing migration files vs `ci/flyway-checksums.sha256` | All 9 files `OK` | Jenkins | `ci/scripts/check-flyway.sh` |
+| 4 | **Secret scan (Gitleaks)** | Full Git history secret scan (`ghcr.io/gitleaks/gitleaks:v8.30.1 --redact`) | Exit `0`, `no leaks found` | Jenkins, GitHub PR & `main` | `ci/scripts/run-gitleaks.sh`, `.github/workflows/secret-scan.yml` |
+| 5 | **Version / Maven Enforcer** | Java `[25,26)`, Maven `[3.9,)`, and dependency convergence (`maven-enforcer-plugin:3.7.0`) | All rules pass on `backend` & `sample-apps` | Jenkins (explicit), GitHub (via `clean verify`) | `ci/scripts/check-versions.sh` |
+| 6 | **Backend tests & JaCoCo** | Enforcer, unit + Testcontainers integration tests, ArchUnit, JaCoCo (`0.8.16`) | `BUILD SUCCESS`, **line ≥ 95%**, **branch ≥ 90%** | Jenkins, GitHub PR & `main` | `ci/scripts/run-backend-tests.sh`, `.github/workflows/backend-tests-coverage.yml` |
+| 7 | **Sample apps tests** | Enforcer, unit + integration tests, and ArchUnit across `producer-core`, `billing`, `crm`, `support` | `BUILD SUCCESS` (5/5 modules) | Jenkins, GitHub PR & `main` | `ci/scripts/run-sample-apps-tests.sh`, `.github/workflows/sample-apps-tests.yml` |
+| 8 | **PIT mutation tests** | Bytecode mutation testing on backend service classes (`pitest-maven:1.31.1`) | Mutation score **≥ 85%** | Jenkins | `ci/scripts/run-pit.sh` |
+| 9 | **SonarQube & Quality Gate** | Static analysis + JaCoCo XML import (`sonarqube:26.12.0.136340-community`) | Analysis `SUCCESS` & Quality Gate `OK` | Jenkins (local only) | `ci/scripts/run-sonar.sh` |
+| 10 | **Docker build** | Builds `backend/Dockerfile` (pinned Temurin `25.0.2`, Ubuntu `24.04`, `apt-get upgrade`, non-root) | `docker build` exits `0` | Jenkins | `ci/scripts/run-docker-build.sh` |
+| 11 | **Trivy image scan** | Scans built image OS + `app.jar` for `HIGH`/`CRITICAL` CVEs (`aquasec/trivy:0.77.0`, no ignore list) | Exit `0` (`0 HIGH`, `0 CRITICAL`) | Jenkins | `ci/scripts/run-trivy-image.sh` |
+| 12 | **Isolated smoke test** | Ephemeral network + MySQL `8.4.13.1` + RabbitMQ `4.4.2-management` + app (no dev data/ports) | `/actuator/health` & `/readiness` = `UP` | Jenkins | `ci/scripts/run-smoke-test.sh` |
+| 13 | **Actionlint** | Lints all `.github/workflows/*.yml` files (`rhysd/actionlint:1.7.12`) | Exit `0` (0 errors/warnings) | GitHub PR | `ci/scripts/run-actionlint.sh`, `.github/workflows/actionlint.yml` |
+
+**Where to view reports:**
+- **SonarQube:** http://127.0.0.1:9000/dashboard?id=eventripple-backend (issues: `/project/issues?id=eventripple-backend&resolved=false`)
+- **PIT Mutation Report:** http://127.0.0.1:8085/job/eventripple/lastSuccessfulBuild/artifact/backend/target/pit-reports/index.html
+- **JaCoCo Coverage Report:** http://127.0.0.1:8085/job/eventripple/lastSuccessfulBuild/artifact/backend/target/site/jacoco/index.html (GitHub: run **Summary → Artifacts → `backend-jacoco-report`**)
+- **Jenkins Pipeline / Logs:** http://127.0.0.1:8085/job/eventripple/
+- **GitHub Actions:** https://github.com/Mayur-k-s/eventripple/actions
 
 ```bash
 # Start local SonarQube (http://127.0.0.1:9000) and Jenkins (http://127.0.0.1:8085)
@@ -136,7 +164,7 @@ docker compose -f ci/docker-compose.ci.yml up -d --build --wait
 docker compose -f ci/docker-compose.ci.yml down
 ```
 
-In Jenkins, set the `eventripple` job's **Script Path** to `ci/Jenkinsfile`. GitHub Actions runs 6 minimal SHA-pinned workflows from `.github/workflows/` calling the same scripts under `ci/scripts/`.
+In Jenkins, set the `eventripple` job's **Script Path** to `ci/Jenkinsfile`.
 
 ## Multi-instance stack (Nginx + 2 app instances)
 

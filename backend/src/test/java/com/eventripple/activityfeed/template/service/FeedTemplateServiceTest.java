@@ -7,6 +7,7 @@ import com.eventripple.activityfeed.event.entity.ActivityEvent;
 import com.eventripple.activityfeed.template.dto.FeedTemplateRequest;
 import com.eventripple.activityfeed.template.dto.FeedTemplateResponse;
 import com.eventripple.activityfeed.template.dto.FeedTemplateUpdateRequest;
+import com.eventripple.activityfeed.template.dto.TemplateDraftPreviewRequest;
 import com.eventripple.activityfeed.template.dto.TemplatePreviewRequest;
 import com.eventripple.activityfeed.template.dto.TemplatePreviewResponse;
 import com.eventripple.activityfeed.template.entity.FeedTemplate;
@@ -32,6 +33,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class FeedTemplateServiceTest {
@@ -109,5 +111,29 @@ class FeedTemplateServiceTest {
                 .isInstanceOf(ConflictException.class);
         assertThatThrownBy(() -> service.update(1L, new FeedTemplateUpdateRequest("c.d", "t", null, false, 0L)))
                 .isInstanceOf(ConflictException.class);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void previewDraftRendersWithoutTouchingRepository() {
+        FeedTemplateRepository repo = mock(FeedTemplateRepository.class);
+        TemplateRenderer renderer = mock(TemplateRenderer.class);
+        FeedTemplateService service = new FeedTemplateService(repo, new FeedTemplateMapper(), renderer, clock);
+
+        when(renderer.render(any(ActivityEvent.class), any(Optional.class)))
+                .thenReturn(new RenderedFeed("Payment of \u20b912,000 received from Acme", null, true));
+
+        TemplatePreviewResponse resp = service.previewDraft(new TemplateDraftPreviewRequest(
+                null,
+                "Payment of {{data.amount|money:data.currency}} received from {{subject}}",
+                "   ",
+                true,
+                new TemplatePreviewRequest("billing", "invoice.paid", null, "Asha", "u-1", "Acme", null)
+        ));
+
+        assertThat(resp.text()).isEqualTo("Payment of \u20b912,000 received from Acme");
+        assertThat(resp.icon()).isNull();
+        assertThat(resp.notable()).isTrue();
+        verifyNoInteractions(repo);
     }
 }

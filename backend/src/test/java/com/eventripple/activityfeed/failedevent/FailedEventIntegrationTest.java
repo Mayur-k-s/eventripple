@@ -114,8 +114,9 @@ class FailedEventIntegrationTest {
         assertThat(failedRows.get(0).get("status")).isEqualTo("FAILED");
         assertThat(String.valueOf(failedRows.get(0).get("reason"))).contains("Temporary failure #4");
 
-        // List endpoint omits payload and supports status filter.
-        HttpResponse<String> listRes = sendGet("/api/failed-events?status=FAILED&page=0&size=20", TestJwtHelper.userToken());
+        // List endpoint is ADMIN only (403 for member), omits payload, and supports status filter.
+        assertThat(sendGet("/api/failed-events?status=FAILED&page=0&size=20", TestJwtHelper.userToken()).statusCode()).isEqualTo(403);
+        HttpResponse<String> listRes = sendGet("/api/failed-events?status=FAILED&page=0&size=20", TestJwtHelper.adminToken());
         assertThat(listRes.statusCode()).isEqualTo(200);
         JsonNode listBody = jsonMapper.readTree(listRes.body());
         assertThat(listBody.get("items")).hasSize(1);

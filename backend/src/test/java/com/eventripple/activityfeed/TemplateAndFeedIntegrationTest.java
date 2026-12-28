@@ -351,6 +351,57 @@ class TemplateAndFeedIntegrationTest {
         assertThat(statementsForTen).isEqualTo(statementsForOne);
     }
 
+    @Test
+    void draftTemplatePreviewValidatesAndSavesNothing() throws Exception {
+        HttpResponse<String> ok = send("POST", "/api/feed-templates/preview", """
+                {
+                  "eventType": "invoice.paid",
+                  "template": "{{actor|title}} paid {{subject}} ({{data.amount|money:data.currency}})",
+                  "icon": "Card",
+                  "notable": true,
+                  "sample": {
+                    "source": "billing",
+                    "type": "invoice.paid",
+                    "occurredAt": "2026-12-26T10:00:00+05:30",
+                    "actor": "asha rao",
+                    "subject": "Acme",
+                    "data": { "amount": 12000, "currency": "INR" }
+                  }
+                }
+                """);
+        assertThat(ok.statusCode()).isEqualTo(200);
+        JsonNode json = jsonMapper.readTree(ok.body());
+        assertThat(json.get("text").asString()).isEqualTo("Asha Rao paid Acme (\u20b912,000)");
+        assertThat(json.get("icon").asString()).isEqualTo("Card");
+        assertThat(json.get("notable").asBoolean()).isTrue();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM feed_template", Integer.class)).isZero();
+
+        // Missing template -> 400
+        assertThat(send("POST", "/api/feed-templates/preview", """
+                { "template": "   ", "notable": false, "sample": {} }
+                """).statusCode()).isEqualTo(400);
+
+        // Missing sample -> 400
+        assertThat(send("POST", "/api/feed-templates/preview", """
+                { "template": "{{actor}}", "notable": false }
+                """).statusCode()).isEqualTo(400);
+
+        // Invalid eventType -> 400
+        assertThat(send("POST", "/api/feed-templates/preview", """
+                { "eventType": "BadType", "template": "{{actor}}", "notable": false, "sample": {} }
+                """).statusCode()).isEqualTo(400);
+
+        // Invalid sample.data (array) -> 400
+        assertThat(send("POST", "/api/feed-templates/preview", """
+                { "template": "{{actor}}", "notable": false, "sample": { "data": [1, 2] } }
+                """).statusCode()).isEqualTo(400);
+
+        // Invalid sample.occurredAt -> 400
+        assertThat(send("POST", "/api/feed-templates/preview", """
+                { "template": "{{actor}}", "notable": false, "sample": { "occurredAt": "not-a-date" } }
+                """).statusCode()).isEqualTo(400);
+    }
+
     private void insertFeedItem(
             long eventId,
             String occurredAt,

@@ -1,6 +1,11 @@
 # EventRipple CI Guide
 
-All CI configuration and shared check scripts live under `ci/`. Local Jenkins (`ci/Jenkinsfile`) and GitHub Actions (`.github/workflows/`) call the exact same scripts under `ci/scripts/` so rules are never duplicated.
+All CI configuration and shared check scripts live under `ci/`. There are **13 unique checks** total:
+- **11** run in local Jenkins (`ci/Jenkinsfile`)
+- **6** run in GitHub Actions (`.github/workflows/` — required at repo root by GitHub)
+- **12** shared shell scripts live in `ci/scripts/` (PR title uses a GitHub Action directly)
+
+Jenkins and GitHub Actions call the exact same scripts under `ci/scripts/` so check **logic** is never written twice.
 
 ## Directory layout
 
@@ -18,6 +23,69 @@ ci/
 ```
 
 `.github/workflows/` holds **only** the 6 GitHub Actions workflows: `pr-title.yml`, `commit-message.yml`, `backend-tests-coverage.yml`, `sample-apps-tests.yml`, `secret-scan.yml`, and `actionlint.yml`.
+
+## Checks by file
+
+### `ci/Jenkinsfile` (11 check stages)
+1. **Commit Message Format** → `ci/scripts/check-commit-message.sh` (`HEAD`)
+2. **Unchanged Flyway Files** → `ci/scripts/check-flyway.sh`
+3. **Gitleaks Secret Scan** → `ci/scripts/run-gitleaks.sh`
+4. **Maven Enforcer** → `ci/scripts/check-versions.sh all` (`backend` + `sample-apps`)
+5. **Tests & JaCoCo Gate** → `ci/scripts/run-backend-tests.sh` + `ci/scripts/run-sample-apps-tests.sh`
+6. **PIT Mutation Tests** → `ci/scripts/run-pit.sh`
+7. **SonarQube Analysis & Quality Gate** → `ci/scripts/run-sonar.sh` + `waitForQualityGate`
+8. **Docker Build** → `ci/scripts/run-docker-build.sh`
+9. **Trivy Image Scan** → `ci/scripts/run-trivy-image.sh`
+10. **Isolated Smoke Test** → `ci/scripts/run-smoke-test.sh`
+
+*(Note: stage #5 runs both backend and sample-apps checks, giving 11 distinct checks across 10 check stages plus Checkout/Post.)*
+
+### `.github/workflows/` (6 workflow files)
+| File | Check(s) run |
+|---|---|
+| `.github/workflows/pr-title.yml` | **PR title** (`amannn/action-semantic-pull-request@v6.1.4`) |
+| `.github/workflows/commit-message.yml` | **Commit message** (`ci/scripts/check-commit-message.sh` across `base..head`) |
+| `.github/workflows/backend-tests-coverage.yml` | **Backend tests & JaCoCo** (`ci/scripts/run-backend-tests.sh`, which also triggers **Maven Enforcer** and **ArchUnit**) |
+| `.github/workflows/sample-apps-tests.yml` | **Sample apps tests** (`ci/scripts/run-sample-apps-tests.sh`, which also triggers **Maven Enforcer** and **ArchUnit**) |
+| `.github/workflows/secret-scan.yml` | **Secret scan** (`ci/scripts/run-gitleaks.sh`) |
+| `.github/workflows/actionlint.yml` | **Actionlint** (`ci/scripts/run-actionlint.sh`) |
+
+### `ci/scripts/` (12 scripts — 1 per check)
+| Script | Check | Called by |
+|---|---|---|
+| `check-commit-message.sh` | Commit message format | `ci/Jenkinsfile`, `.github/workflows/commit-message.yml` |
+| `check-flyway.sh` | Flyway migration checksums unchanged | `ci/Jenkinsfile` |
+| `check-versions.sh` | Maven Enforcer (`backend` & `sample-apps`) | `ci/Jenkinsfile` (manual/explicit) |
+| `run-gitleaks.sh` | Gitleaks secret scan | `ci/Jenkinsfile`, `.github/workflows/secret-scan.yml` |
+| `run-backend-tests.sh` | Backend verify (Enforcer, tests, ArchUnit, JaCoCo 95%/90%) | `ci/Jenkinsfile`, `.github/workflows/backend-tests-coverage.yml` |
+| `run-sample-apps-tests.sh` | Sample apps verify (Enforcer, tests, ArchUnit) | `ci/Jenkinsfile`, `.github/workflows/sample-apps-tests.yml` |
+| `run-pit.sh` | PIT mutation tests (≥ 85% on services) | `ci/Jenkinsfile` |
+| `run-sonar.sh` | SonarQube scan | `ci/Jenkinsfile` |
+| `run-docker-build.sh` | Backend Docker image build | `ci/Jenkinsfile` |
+| `run-trivy-image.sh` | Trivy container CVE scan | `ci/Jenkinsfile` |
+| `run-smoke-test.sh` | Isolated ephemeral smoke test | `ci/Jenkinsfile` |
+| `run-actionlint.sh` | Workflow YAML linting | `.github/workflows/actionlint.yml` |
+
+### Built-in Maven checks (`pom.xml`)
+- `backend/pom.xml`: `maven-enforcer-plugin:3.7.0`, `jacoco-maven-plugin:0.8.16` (≥ 95% line / ≥ 90% branch), `pitest-maven:1.31.1` (≥ 85%), `sonar-maven-plugin:5.9.0.7382`, ArchUnit `1.5.1`.
+- `sample-apps/pom.xml`: `maven-enforcer-plugin:3.7.0`, ArchUnit `1.5.1` (in `producer-core`).
+
+## Which checks are duplicated — and why
+
+Only the **execution** is repeated (never the rule code — every shared check calls the same script in `ci/scripts/`):
+
+| Duplicated check | Where it repeats | Why it is kept in both places |
+|---|---|---|
+| **Commit message** | Jenkins (`HEAD`) + GitHub PR (`base..head`) | GitHub blocks merging PRs with bad commit messages automatically; Jenkins protects direct local commits. |
+| **Secret scan (Gitleaks)** | Jenkins + GitHub PR & `main` | Local Jenkins catches secrets before you push; GitHub enforces it on every PR and push to `main` even if Jenkins isn't running. |
+| **Backend tests & JaCoCo** | Jenkins + GitHub PR & `main` | GitHub enforces tests + 95%/90% coverage as a required PR check; Jenkins needs the fresh `jacoco.xml` report right before SonarQube and archives it locally. |
+| **Sample apps tests** | Jenkins + GitHub PR & `main` | GitHub blocks broken producer changes on PRs; Jenkins runs them as part of full local release verification. |
+| **Maven Enforcer** | Standalone `check-versions.sh` in Jenkins **and** automatically during `clean verify` (Jenkins + GitHub) | `check-versions.sh` gives a fast 2-second fail-fast stage before tests start; Maven also binds `enforce` to the `validate` phase so local `./mvnw clean verify` always checks versions too. |
+| **Backend Maven build (compile + package)** | `run-backend-tests.sh` **and** inside `backend/Dockerfile` (`run-docker-build.sh`) | Keeps `backend/Dockerfile` completely self-contained so `docker build backend` works standalone anywhere (AWS, local Compose, CI) without requiring a pre-built JAR on the host. |
+
+**Not duplicated (run in one place only):**
+- **GitHub only:** PR title, Actionlint.
+- **Jenkins only:** Flyway unchanged, PIT mutation tests, SonarQube & Quality Gate (local `127.0.0.1:9000` is unreachable from GitHub), Docker build, Trivy image scan, Isolated smoke test.
 
 ## Start / stop local CI (preserves existing data)
 
@@ -39,6 +107,27 @@ ci/Jenkinsfile
 ```
 
 *(Repository URL stays `/workspace/eventripple`, Branch Specifier stays `*/main`.)*
+
+---
+
+## Where to view reports & check results
+
+| Check / Analysis | Direct Link | Local Path / How to Inspect |
+|---|---|---|
+| **SonarQube Dashboard** | http://127.0.0.1:9000/dashboard?id=eventripple-backend | Sign in at `http://127.0.0.1:9000` (local only). |
+| **SonarQube Open Issues** | http://127.0.0.1:9000/project/issues?id=eventripple-backend&resolved=false | Filter by severity/type to inspect code lines. |
+| **SonarQube Measures** | http://127.0.0.1:9000/component_measures?id=eventripple-backend | Coverage, duplication, complexity, and hotspots. |
+| **PIT Mutation Report** | http://127.0.0.1:8085/job/eventripple/lastSuccessfulBuild/artifact/backend/target/pit-reports/index.html | Or run `./ci/scripts/run-pit.sh` locally, then open `backend/target/pit-reports/index.html`. Click any package/class to see red (survived) vs green (killed) lines. |
+| **JaCoCo Coverage Report** | http://127.0.0.1:8085/job/eventripple/lastSuccessfulBuild/artifact/backend/target/site/jacoco/index.html | On GitHub: PR/run → **Summary → Artifacts → `backend-jacoco-report`**. Locally: `backend/target/site/jacoco/index.html`. |
+| **Jenkins Pipeline & Stage View** | http://127.0.0.1:8085/job/eventripple/ | Click any build → **Console Output** (or click a stage box → **Log**) for Enforcer, Flyway, Gitleaks, Trivy, Docker Build, and Smoke Test output. |
+| **Jenkins Latest Console Output** | http://127.0.0.1:8085/job/eventripple/lastBuild/console | Full log of Commit Message, Flyway, Gitleaks, Enforcer, Backend/Sample tests, PIT, SonarQube, Docker Build, Trivy, and Smoke Test. |
+| **GitHub Actions (all runs)** | https://github.com/Mayur-k-s/eventripple/actions | Click a run to inspect **Validate PR title**, **Validate commit messages**, **Backend verify and JaCoCo gates**, **Sample apps verify**, **Gitleaks secret scan**, and **Lint GitHub Actions workflows**. |
+| **GitHub Pull Requests (Checks tab)** | https://github.com/Mayur-k-s/eventripple/pulls | Open a PR → **Checks** tab to see all 6 checks side by side. |
+
+*(Tip: `lastSuccessfulBuild` links always open the most recent green Jenkins build. If Jenkins asks to sign in first, log in and refresh the link.)*
+
+### Quick note on viewing PIT analysis
+In the PIT report, green lines mean a mutated line was caught (**killed**) by your tests; red/pink lines mean a mutation **survived** (tests passed even with changed behavior). Click **Package → Class** to jump straight to the surviving mutants and hover over a red line to see which mutation survived.
 
 ---
 
