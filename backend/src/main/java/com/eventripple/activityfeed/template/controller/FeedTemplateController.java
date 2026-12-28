@@ -4,6 +4,7 @@ import com.eventripple.activityfeed.common.PageResponse;
 import com.eventripple.activityfeed.template.dto.FeedTemplateRequest;
 import com.eventripple.activityfeed.template.dto.FeedTemplateResponse;
 import com.eventripple.activityfeed.template.dto.FeedTemplateUpdateRequest;
+import com.eventripple.activityfeed.template.dto.TemplateDraftPreviewRequest;
 import com.eventripple.activityfeed.template.dto.TemplatePreviewRequest;
 import com.eventripple.activityfeed.template.dto.TemplatePreviewResponse;
 import com.eventripple.activityfeed.template.service.FeedTemplateService;
@@ -68,6 +69,12 @@ public class FeedTemplateController {
     public ResponseEntity<Void> delete(@PathVariable long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/preview")
+    @Operation(summary = "Preview an unsaved template", description = "Renders unsaved template text against sample event data without saving anything. Any signed-in user may call it.")
+    public TemplatePreviewResponse previewDraft(@Valid @RequestBody TemplateDraftPreviewRequest request) {
+        return service.previewDraft(request);
     }
 
     @PostMapping("/{id}/preview")

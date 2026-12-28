@@ -181,22 +181,21 @@ At 10 lakh rows the indexes give the speed, not the partitions. Partitions help 
 | Endpoint | Request | Success | Errors |
 | --- | --- | --- | --- |
 | POST /api/events | id?, source, type, occurredAt, actor?, actorId?, subject?, data? (64 KB max) | 202 {eventId, status} | 400, 401, 403, 413, 429 |
-| POST /api/events/test | same body | 202 {eventId, status} | 400, 401, 429 |
-| GET /api/events/{id} | none | 200 event, status, failure reason | 401, 404 |
+| POST /api/events/test | same body | 202 {eventId, status} | 400, 401, 403, 429 |
 | GET /api/feed | type, source, actor, actorId, from, to, cursor, limit (50, max 100) | 200 {items, nextCursor, watermark} | 400, 401 |
 | GET /api/feed/updates | since, same filters | 200 {items, watermark, hasMore} | 400, 401 |
 | GET /api/feed/stream *(built — Phase 6)* | none | 200, text/event-stream (25 s heartbeat, no proxy buffering) | 400, 401, 503 |
 | GET /api/feed/facets | none | 200 {types, sources, actors} (actors include optional `label` from `feed_facet.label`) | 401 |
-| GET /api/failed-events *(built — Phase 8)* | status?, page, size | 200 page (no `payload`) | 400, 401 |
+| GET /api/failed-events *(built — Phase 8, admin only)* | status?, page, size | 200 page (no `payload`) | 400, 401, 403 |
 | POST /api/failed-events/{id}/replay *(built — Phase 8, admin only)* | none | 202 {id, eventId, status} | 401, 403, 404, 409 |
 | GET /api/feed-templates | page, size | 200 page | 401 |
 | POST /api/feed-templates | eventType, template, icon, notable | 201 template | 400, 401, 403, 409 duplicate type |
 | GET /api/feed-templates/{id} | none | 200 template | 401, 404 |
 | PUT /api/feed-templates/{id} | full template + version | 200 template | 400, 401, 403, 404, 409 stale version |
 | DELETE /api/feed-templates/{id} | none | 204 | 401, 403, 404 |
+| POST /api/feed-templates/preview *(unsaved draft, any signed-in user)* | {eventType?, template, icon?, notable, sample} | 200 {text, icon, notable} | 400, 401 |
 | POST /api/feed-templates/{id}/preview | sample event | 200 {text, icon, notable} | 400, 401, 404 |
-
-Extras add GET /api/notifications.
+| GET /api/notifications *(admin only)* | status?, page, size | 200 page | 400, 401, 403 |
 
 ## 6. How the hard parts work
 

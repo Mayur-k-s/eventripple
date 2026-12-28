@@ -91,18 +91,71 @@ class SecurityIntegrationTest {
     }
 
     @Test
-    void userRoleCanReadButCannotWriteTemplatesOrPostEvents() throws Exception {
+    void userRoleCanReadFeedAndTemplatesAndPreviewDraftButCannotAccessAdminEndpoints() throws Exception {
         String user = TestJwtHelper.userToken();
+        String admin = TestJwtHelper.adminToken();
+
+        // Seed one template so we can verify member still gets 403 on PUT and DELETE.
+        HttpResponse<String> seeded = send("POST", "/api/feed-templates", """
+                { "eventType": "seed.existing", "template": "{{actor}}", "notable": false }
+                """, admin);
+        assertThat(seeded.statusCode()).isEqualTo(201);
+        long templateId = jsonMapper.readTree(seeded.body()).get("id").asLong();
 
         assertThat(send("GET", "/api/feed", null, user).statusCode()).isEqualTo(200);
         assertThat(send("GET", "/api/feed-templates", null, user).statusCode()).isEqualTo(200);
-        assertThat(send("GET", "/api/notifications", null, user).statusCode()).isEqualTo(200);
 
+        // Admin-only read endpoints and sub-paths: member gets 403, admin gets 200.
+        for (String path : new String[]{"/api/notifications", "/api/notifications/1", "/api/failed-events", "/api/failed-events/1"}) {
+            HttpResponse<String> memberRes = send("GET", path, null, user);
+            assertThat(memberRes.statusCode()).as("member GET %s", path).isEqualTo(403);
+            assertStandardError(memberRes.body(), 403);
+        }
+        assertThat(send("GET", "/api/notifications", null, admin).statusCode()).isEqualTo(200);
+        assertThat(send("GET", "/api/failed-events", null, admin).statusCode()).isEqualTo(200);
+
+        // Unsaved template preview is allowed for any signed-in user (member 200, admin 200, unauth 401) and saves nothing.
+        String draftBody = """
+                {
+                  "eventType": "invoice.paid",
+                  "template": "Payment of {{data.amount|money:data.currency}} received from {{subject}}",
+                  "icon": "Card",
+                  "notable": true,
+                  "sample": {
+                    "source": "billing",
+                    "type": "invoice.paid",
+                    "occurredAt": "2026-12-26T10:00:00Z",
+                    "actor": "Asha",
+                    "actorId": "u-1",
+                    "subject": "Acme",
+                    "data": { "amount": 12000, "currency": "INR" }
+                  }
+                }
+                """;
+        assertThat(send("POST", "/api/feed-templates/preview", draftBody, null).statusCode()).isEqualTo(401);
+        HttpResponse<String> memberPreview = send("POST", "/api/feed-templates/preview", draftBody, user);
+        assertThat(memberPreview.statusCode()).isEqualTo(200);
+        assertThat(jsonMapper.readTree(memberPreview.body()).get("text").asString())
+                .isEqualTo("Payment of \u20b912,000 received from Acme");
+        assertThat(send("POST", "/api/feed-templates/preview", draftBody, admin).statusCode()).isEqualTo(200);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM feed_template", Integer.class)).isEqualTo(1);
+
+        // Preview rule must NOT loosen ADMIN-only template write rules (create, update, delete).
         HttpResponse<String> createTpl = send("POST", "/api/feed-templates", """
                 { "eventType": "invoice.created", "template": "t", "notable": false }
                 """, user);
         assertThat(createTpl.statusCode()).isEqualTo(403);
         assertStandardError(createTpl.body(), 403);
+
+        HttpResponse<String> updateTpl = send("PUT", "/api/feed-templates/" + templateId, """
+                { "eventType": "seed.existing", "template": "changed", "notable": true, "version": 0 }
+                """, user);
+        assertThat(updateTpl.statusCode()).isEqualTo(403);
+        assertStandardError(updateTpl.body(), 403);
+
+        HttpResponse<String> deleteTpl = send("DELETE", "/api/feed-templates/" + templateId, null, user);
+        assertThat(deleteTpl.statusCode()).isEqualTo(403);
+        assertStandardError(deleteTpl.body(), 403);
 
         HttpResponse<String> postEvent = send("POST", "/api/events", """
                 { "source": "billing", "type": "invoice.created", "occurredAt": "2026-12-26T10:00:00Z" }

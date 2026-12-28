@@ -8,6 +8,7 @@ import com.eventripple.activityfeed.event.entity.ActivityEvent;
 import com.eventripple.activityfeed.template.dto.FeedTemplateRequest;
 import com.eventripple.activityfeed.template.dto.FeedTemplateResponse;
 import com.eventripple.activityfeed.template.dto.FeedTemplateUpdateRequest;
+import com.eventripple.activityfeed.template.dto.TemplateDraftPreviewRequest;
 import com.eventripple.activityfeed.template.dto.TemplatePreviewRequest;
 import com.eventripple.activityfeed.template.dto.TemplatePreviewResponse;
 import com.eventripple.activityfeed.template.entity.FeedTemplate;
@@ -130,6 +131,20 @@ public class FeedTemplateService {
         FeedTemplate template = findOrThrow(id);
         ActivityEvent sample = mapper.toSampleEvent(request, template, nowUtcMillis());
         RenderedFeed rendered = renderer.render(sample, Optional.of(template));
+        return new TemplatePreviewResponse(rendered.text(), rendered.icon(), rendered.notable());
+    }
+
+    public TemplatePreviewResponse previewDraft(TemplateDraftPreviewRequest request) {
+        Instant now = nowUtcMillis();
+        FeedTemplate draft = new FeedTemplate(
+                request.eventType() != null ? request.eventType() : "",
+                request.template(),
+                normalizeBlankToNull(request.icon()),
+                request.notable(),
+                now
+        );
+        ActivityEvent sample = mapper.toSampleEvent(request.sample(), draft, now);
+        RenderedFeed rendered = renderer.render(sample, Optional.of(draft));
         return new TemplatePreviewResponse(rendered.text(), rendered.icon(), rendered.notable());
     }
 

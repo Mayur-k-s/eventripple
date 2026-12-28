@@ -321,7 +321,7 @@ class SlackNotificationIntegrationTest {
             HttpResponse<String> res = client.send(
                     HttpRequest.newBuilder()
                             .uri(URI.create("http://localhost:" + port + path))
-                            .header("Authorization", "Bearer " + TestJwtHelper.userToken())
+                            .header("Authorization", "Bearer " + TestJwtHelper.adminToken())
                             .GET().build(),
                     HttpResponse.BodyHandlers.ofString()
             );
