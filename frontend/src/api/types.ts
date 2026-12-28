@@ -77,3 +77,74 @@ export interface SseFrame {
   data: string | null;
   comment: string | null;
 }
+
+export interface PageResponse<T> {
+  items: T[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export interface FeedTemplateResponse {
+  id: number;
+  eventType: string;
+  template: string;
+  icon: string | null;
+  notable: boolean;
+  version: number;
+  updatedAt: string;
+}
+
+export interface FeedTemplateRequest {
+  eventType: string;
+  template: string;
+  icon: string | null;
+  notable: boolean;
+}
+
+export interface FeedTemplateUpdateRequest extends FeedTemplateRequest {
+  version: number;
+}
+
+export interface TemplatePreviewRequest {
+  source?: string;
+  type?: string;
+  occurredAt?: string;
+  actor?: string;
+  actorId?: string;
+  subject?: string;
+  data?: Record<string, unknown> | null;
+}
+
+export interface TemplateDraftPreviewRequest {
+  eventType?: string;
+  template: string;
+  icon?: string | null;
+  notable: boolean;
+  sample: TemplatePreviewRequest;
+}
+
+export interface TemplatePreviewResponse {
+  text: string;
+  icon: string | null;
+  notable: boolean;
+}
+
+export type EventStatus = "RECEIVED" | "PROCESSED" | "FAILED";
+
+export interface EventRequest {
+  id?: string;
+  source: string;
+  type: string;
+  occurredAt: string;
+  actor?: string;
+  actorId?: string;
+  subject?: string;
+  data?: Record<string, unknown> | null;
+}
+
+export interface EventAcceptedResponse {
+  eventId: number;
+  status: EventStatus;
+}

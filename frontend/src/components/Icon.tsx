@@ -41,6 +41,8 @@ const FEED_ICON_MAP: Record<string, LucideIcon> = {
   creditcard: CreditCard,
 };
 
+export const FEED_ICON_OPTIONS: readonly string[] = Object.keys(FEED_ICON_MAP);
+
 const FALLBACK_ICON: LucideIcon = CircleDot;
 
 export function FeedItemIcon({ name, className }: { name: string | null | undefined; className?: string }) {

@@ -1,11 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { App } from "../App";
-import { AuthProvider } from "../auth/AuthContext";
 import { apiClient } from "../api/client";
 import { futureExp, makeFakeJwt } from "../test/jwtHelper";
+import { renderWithDataRouter } from "../test/renderApp";
 
 function renderWithToken(roles: string[], initialPath = "/live") {
   const token = makeFakeJwt({ sub: "test-user", roles, exp: futureExp() });
@@ -17,13 +15,7 @@ function renderWithToken(roles: string[], initialPath = "/live") {
     await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
   });
 
-  return render(
-    <MemoryRouter initialEntries={[initialPath]}>
-      <AuthProvider>
-        <App />
-      </AuthProvider>
-    </MemoryRouter>,
-  );
+  return renderWithDataRouter(initialPath);
 }
 
 describe("AppShell role-aware navigation", () => {

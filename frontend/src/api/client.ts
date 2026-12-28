@@ -1,12 +1,20 @@
 import { createSseParser } from "./sse";
 import type {
   ApiErrorBody,
+  EventAcceptedResponse,
+  EventRequest,
   FeedFacetsResponse,
   FeedFilterParams,
   FeedItemResponse,
   FeedPageResponse,
+  FeedTemplateRequest,
+  FeedTemplateResponse,
+  FeedTemplateUpdateRequest,
   FeedUpdatesParams,
   FeedUpdatesResponse,
+  PageResponse,
+  TemplateDraftPreviewRequest,
+  TemplatePreviewResponse,
 } from "./types";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -64,21 +72,35 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
   }
 }
 
+interface RequestOptions {
+  method?: "GET" | "POST" | "PUT" | "DELETE";
+  params?: Record<string, string | number | undefined>;
+  body?: unknown;
+  signal?: AbortSignal;
+}
+
 async function requestJson<T>(
   token: string,
   path: string,
-  params?: Record<string, string | number | undefined>,
-  signal?: AbortSignal,
+  options: RequestOptions = {},
 ): Promise<T> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/json",
+  };
+  let body: string | undefined;
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(options.body);
+  }
+
   let response: Response;
   try {
-    response = await fetch(buildUrl(path, params), {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/json",
-      },
-      signal,
+    response = await fetch(buildUrl(path, options.params), {
+      method: options.method ?? "GET",
+      headers,
+      body,
+      signal: options.signal,
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
@@ -89,6 +111,10 @@ async function requestJson<T>(
 
   if (!response.ok) {
     throw await parseErrorResponse(response);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
   }
 
   return (await response.json()) as T;
@@ -106,10 +132,8 @@ export const apiClient = {
     params: FeedFilterParams = {},
     signal?: AbortSignal,
   ): Promise<FeedPageResponse> {
-    return requestJson<FeedPageResponse>(
-      token,
-      "/api/feed",
-      {
+    return requestJson<FeedPageResponse>(token, "/api/feed", {
+      params: {
         type: params.type,
         source: params.source,
         actorId: params.actorId,
@@ -120,7 +144,7 @@ export const apiClient = {
         limit: params.limit ?? 50,
       },
       signal,
-    );
+    });
   },
 
   getFeedUpdates(
@@ -128,10 +152,8 @@ export const apiClient = {
     params: FeedUpdatesParams,
     signal?: AbortSignal,
   ): Promise<FeedUpdatesResponse> {
-    return requestJson<FeedUpdatesResponse>(
-      token,
-      "/api/feed/updates",
-      {
+    return requestJson<FeedUpdatesResponse>(token, "/api/feed/updates", {
+      params: {
         since: params.since,
         type: params.type,
         source: params.source,
@@ -142,11 +164,80 @@ export const apiClient = {
         limit: params.limit ?? 50,
       },
       signal,
-    );
+    });
   },
 
   getFacets(token: string, signal?: AbortSignal): Promise<FeedFacetsResponse> {
-    return requestJson<FeedFacetsResponse>(token, "/api/feed/facets", undefined, signal);
+    return requestJson<FeedFacetsResponse>(token, "/api/feed/facets", { signal });
+  },
+
+  listTemplates(
+    token: string,
+    page = 0,
+    size = 50,
+    signal?: AbortSignal,
+  ): Promise<PageResponse<FeedTemplateResponse>> {
+    return requestJson<PageResponse<FeedTemplateResponse>>(token, "/api/feed-templates", {
+      params: { page, size },
+      signal,
+    });
+  },
+
+  getTemplate(
+    token: string,
+    id: number,
+    signal?: AbortSignal,
+  ): Promise<FeedTemplateResponse> {
+    return requestJson<FeedTemplateResponse>(token, `/api/feed-templates/${id}`, { signal });
+  },
+
+  createTemplate(
+    token: string,
+    payload: FeedTemplateRequest,
+  ): Promise<FeedTemplateResponse> {
+    return requestJson<FeedTemplateResponse>(token, "/api/feed-templates", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  updateTemplate(
+    token: string,
+    id: number,
+    payload: FeedTemplateUpdateRequest,
+  ): Promise<FeedTemplateResponse> {
+    return requestJson<FeedTemplateResponse>(token, `/api/feed-templates/${id}`, {
+      method: "PUT",
+      body: payload,
+    });
+  },
+
+  deleteTemplate(token: string, id: number): Promise<void> {
+    return requestJson<void>(token, `/api/feed-templates/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  previewTemplateDraft(
+    token: string,
+    payload: TemplateDraftPreviewRequest,
+    signal?: AbortSignal,
+  ): Promise<TemplatePreviewResponse> {
+    return requestJson<TemplatePreviewResponse>(token, "/api/feed-templates/preview", {
+      method: "POST",
+      body: payload,
+      signal,
+    });
+  },
+
+  sendTestEvent(
+    token: string,
+    payload: EventRequest,
+  ): Promise<EventAcceptedResponse> {
+    return requestJson<EventAcceptedResponse>(token, "/api/events/test", {
+      method: "POST",
+      body: payload,
+    });
   },
 
   /**

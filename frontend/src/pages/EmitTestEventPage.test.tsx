@@ -1,0 +1,188 @@
+import { fireEvent, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { ApiError, NetworkError, apiClient } from "../api/client";
+import { futureExp, makeFakeJwt } from "../test/jwtHelper";
+import { renderWithDataRouter } from "../test/renderApp";
+
+function seedToken(roles: string[]) {
+  const token = makeFakeJwt({ sub: "tester", roles, exp: futureExp() });
+  window.sessionStorage.setItem("eventripple.jwt", token);
+}
+
+describe("EmitTestEventPage", () => {
+  it("blocks members with no-permission panel", async () => {
+    seedToken(["USER"]);
+    renderWithDataRouter("/emit");
+    expect(await screen.findByRole("status")).toHaveTextContent("Only admins can view this page.");
+  });
+
+  it("submits prefilled payment.received sample with occurredAt set at send time", async () => {
+    seedToken(["ADMIN"]);
+    const sendSpy = vi
+      .spyOn(apiClient, "sendTestEvent")
+      .mockResolvedValue({ eventId: 42, status: "RECEIVED" });
+
+    const user = userEvent.setup();
+    renderWithDataRouter("/emit");
+
+    expect(screen.getByLabelText("Source")).toHaveValue("billing");
+    expect(screen.getByLabelText("Type")).toHaveValue("payment.received");
+    expect(screen.getByLabelText("Actor")).toHaveValue("Asha");
+
+    await user.click(screen.getByRole("button", { name: "Send event" }));
+
+    expect(await screen.findByText("Event accepted")).toBeInTheDocument();
+    expect(screen.getByText(/42/)).toBeInTheDocument();
+    expect(screen.getByText(/RECEIVED/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Live feed" })).toHaveAttribute("href", "/live");
+
+    const sentPayload = sendSpy.mock.calls[0][1];
+    expect(sentPayload.source).toBe("billing");
+    expect(sentPayload.type).toBe("payment.received");
+    expect(sentPayload.actor).toBe("Asha");
+    expect(sentPayload.data).toEqual({ amount: 12000, currency: "INR", customer: "Acme" });
+    expect(Number.isNaN(Date.parse(sentPayload.occurredAt))).toBe(false);
+  });
+
+  it("keeps id omitted and resends exact same payload on Send again when initial id was blank", async () => {
+    seedToken(["ADMIN"]);
+    const sendSpy = vi
+      .spyOn(apiClient, "sendTestEvent")
+      .mockResolvedValueOnce({ eventId: 77, status: "RECEIVED" })
+      .mockResolvedValueOnce({ eventId: 77, status: "RECEIVED" });
+
+    const user = userEvent.setup();
+    renderWithDataRouter("/emit");
+
+    fireEvent.change(screen.getByLabelText("Event ID"), { target: { value: "" } });
+    await user.click(screen.getByRole("button", { name: "Send event" }));
+
+    await screen.findByText("Event accepted");
+    expect(screen.getByText(/ID sent: derived by server/)).toBeInTheDocument();
+    expect("id" in sendSpy.mock.calls[0][1]).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "Send again" }));
+    expect(
+      await screen.findByText("Same event sent again. Check Live feed: it should appear only once."),
+    ).toBeInTheDocument();
+
+    expect("id" in sendSpy.mock.calls[1][1]).toBe(false);
+    expect(sendSpy.mock.calls[1][1]).toEqual(sendSpy.mock.calls[0][1]);
+  });
+
+  it("disables Send until New event and warns when form is edited after send (#2, #3)", async () => {
+    seedToken(["ADMIN"]);
+    const sendSpy = vi
+      .spyOn(apiClient, "sendTestEvent")
+      .mockResolvedValueOnce({ eventId: 50, status: "RECEIVED" })
+      .mockResolvedValueOnce({ eventId: 50, status: "RECEIVED" });
+
+    const user = userEvent.setup();
+    renderWithDataRouter("/emit");
+
+    const originalId = (screen.getByLabelText("Event ID") as HTMLInputElement).value;
+    await user.click(screen.getByRole("button", { name: "Send event" }));
+    await screen.findByText("Event accepted");
+
+    const sendBtn = screen.getByRole("button", { name: "Send event" });
+    expect(sendBtn).toBeDisabled();
+
+    // Edit form after sending
+    fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "Edited Corp" } });
+    expect(sendBtn).toBeDisabled();
+    expect(
+      screen.getByText(
+        "You edited the form. Send again will resend the previous payload, not your changes.",
+      ),
+    ).toBeInTheDocument();
+
+    // Send again sends the PREVIOUS payload, not the edited one
+    await user.click(screen.getByRole("button", { name: "Send again" }));
+    expect(sendSpy.mock.calls[1][1].subject).toBe("Acme");
+    expect(sendSpy.mock.calls[1][1].id).toBe(originalId);
+
+    // New event generates a new id and re-enables Send
+    await user.click(screen.getByRole("button", { name: "New event" }));
+    expect(screen.getByRole("button", { name: "Send event" })).toBeEnabled();
+    expect((screen.getByLabelText("Event ID") as HTMLInputElement).value).not.toBe(originalId);
+  });
+
+  it("retries with the exact same id and occurredAt after a network error (#5)", async () => {
+    seedToken(["ADMIN"]);
+    const sendSpy = vi
+      .spyOn(apiClient, "sendTestEvent")
+      .mockRejectedValueOnce(new NetworkError())
+      .mockResolvedValueOnce({ eventId: 88, status: "RECEIVED" });
+
+    const user = userEvent.setup();
+    renderWithDataRouter("/emit");
+
+    await user.click(screen.getByRole("button", { name: "Send event" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Retrying sends the same event ID and time.",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Retry send" }));
+    expect(await screen.findByText("Event accepted")).toBeInTheDocument();
+    expect(sendSpy.mock.calls[1][1].id).toBe(sendSpy.mock.calls[0][1].id);
+    expect(sendSpy.mock.calls[1][1].occurredAt).toBe(sendSpy.mock.calls[0][1].occurredAt);
+  });
+
+  it("shows field errors beside fields and unmatched 400 errors in general panel (#6)", async () => {
+    seedToken(["ADMIN"]);
+    vi.spyOn(apiClient, "sendTestEvent")
+      .mockRejectedValueOnce(
+        new ApiError(400, "VALIDATION_ERROR", "Validation failed", [
+          { field: "type", message: "must be lowercase dotted" },
+          { field: "dataObjectOrNull", message: "must be a JSON object" },
+          { field: "unknownRule", message: "payload rejected" },
+        ]),
+      )
+      .mockRejectedValueOnce(
+        new ApiError(400, "VALIDATION_ERROR", "occurredAt must not be more than 5 minutes in the future", []),
+      );
+
+    const user = userEvent.setup();
+    renderWithDataRouter("/emit");
+
+    await user.click(screen.getByRole("button", { name: "Send event" }));
+    expect(await screen.findByText("Error: must be lowercase dotted")).toBeInTheDocument();
+    expect(screen.getByText("Error: must be a JSON object")).toBeInTheDocument();
+    expect(screen.getByText(/unknownRule: payload rejected/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Send event" }));
+    expect(
+      await screen.findByText(/occurredAt must not be more than 5 minutes in the future/),
+    ).toBeInTheDocument();
+  });
+
+  it("validates JSON locally and handles 413, 403, and 401", async () => {
+    seedToken(["ADMIN"]);
+    const sendSpy = vi
+      .spyOn(apiClient, "sendTestEvent")
+      .mockRejectedValueOnce(new ApiError(413, "PAYLOAD_TOO_LARGE", "Too large"))
+      .mockRejectedValueOnce(new ApiError(403, "FORBIDDEN", "Access denied"))
+      .mockRejectedValueOnce(new ApiError(401, "UNAUTHORIZED", "Authentication required"));
+
+    const user = userEvent.setup();
+    renderWithDataRouter("/emit");
+
+    fireEvent.change(screen.getByLabelText("Data (JSON)"), { target: { value: "[1,2]" } });
+    await user.click(screen.getByRole("button", { name: "Send event" }));
+    expect(screen.getByText("Error: must be a JSON object")).toBeInTheDocument();
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Data (JSON)"), { target: { value: '{"ok":true}' } });
+    await user.click(screen.getByRole("button", { name: "Send event" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Event body is too large (maximum 64 KB).",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Send event" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Only admins can send test events.");
+
+    await user.click(screen.getByRole("button", { name: "Send event" }));
+    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+  });
+});
