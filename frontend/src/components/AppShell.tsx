@@ -6,23 +6,25 @@ import {
   Bell,
   Clock,
   FileCode2,
-  LogOut,
   Menu,
+  Radio,
   Send,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
+import { ICON_SIZE, ICON_STROKE } from "./Icon";
 import styles from "./AppShell.module.css";
 
 interface NavItem {
   to: string;
   label: string;
-  icon: typeof Activity;
+  icon: LucideIcon;
   adminOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: "/live", label: "Live feed", icon: Activity },
+  { to: "/live", label: "Live feed", icon: Radio },
   { to: "/history", label: "History", icon: Clock },
   { to: "/rules", label: "Rule editor", icon: FileCode2 },
   { to: "/emit", label: "Emit test event", icon: Send, adminOnly: true },
@@ -33,22 +35,14 @@ const NAV_ITEMS: NavItem[] = [
 export type ConnectionState = "connecting" | "live" | "disconnected";
 
 export interface AppShellProps {
-  connectionState: ConnectionState;
   children: ReactNode;
 }
 
-export function AppShell({ connectionState, children }: AppShellProps) {
+export function AppShell({ children }: AppShellProps) {
   const { session, isAdmin, signOut } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
-  const statusLabel =
-    connectionState === "live"
-      ? "Live"
-      : connectionState === "connecting"
-        ? "Connecting"
-        : "Disconnected";
-  const isDisconnected = connectionState === "disconnected";
 
   useEffect(() => {
     if (!drawerOpen) {
@@ -74,18 +68,11 @@ export function AppShell({ connectionState, children }: AppShellProps) {
           aria-controls="main-nav-drawer"
           onClick={() => setDrawerOpen(true)}
         >
-          <Menu size={20} strokeWidth={1.75} aria-hidden="true" />
+          <Menu size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </button>
-        <span className={styles.brand}>EventRipple</span>
-        <span
-          className={[
-            styles.topBarStatus,
-            isDisconnected ? styles.topBarStatusDisconnected : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        >
-          {statusLabel}
+        <span className={styles.brand}>
+          <Activity size={ICON_SIZE} strokeWidth={ICON_STROKE} className={styles.brandMark} aria-hidden="true" />
+          EventRipple
         </span>
       </header>
 
@@ -103,14 +90,17 @@ export function AppShell({ connectionState, children }: AppShellProps) {
         aria-label="Primary navigation"
       >
         <div className={styles.brandRow}>
-          <span className={styles.brand}>EventRipple</span>
+          <span className={styles.brand}>
+            <Activity size={ICON_SIZE} strokeWidth={ICON_STROKE} className={styles.brandMark} aria-hidden="true" />
+            EventRipple
+          </span>
           <button
             type="button"
             className={styles.closeButton}
             aria-label="Close menu"
             onClick={() => setDrawerOpen(false)}
           >
-            <X size={20} strokeWidth={1.75} aria-hidden="true" />
+            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
           </button>
         </div>
 
@@ -126,7 +116,7 @@ export function AppShell({ connectionState, children }: AppShellProps) {
                 }
                 onClick={() => setDrawerOpen(false)}
               >
-                <Icon size={17} strokeWidth={1.75} aria-hidden="true" />
+                <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} className={styles.navIcon} aria-hidden="true" />
                 <span>{item.label}</span>
               </NavLink>
             );
@@ -134,16 +124,6 @@ export function AppShell({ connectionState, children }: AppShellProps) {
         </nav>
 
         <div className={styles.railFooter}>
-          <span
-            className={[
-              styles.statusText,
-              isDisconnected ? styles.statusDisconnected : "",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-          >
-            {statusLabel}
-          </span>
           {session ? (
             <div className={styles.userRow}>
               <span className={styles.userName}>{session.subject}</span>
@@ -158,8 +138,7 @@ export function AppShell({ connectionState, children }: AppShellProps) {
               signOut();
             }}
           >
-            <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
-            <span>Sign out</span>
+            Sign out
           </button>
         </div>
       </aside>

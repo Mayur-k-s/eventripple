@@ -66,7 +66,7 @@ describe("LiveFeedPage", () => {
     expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
   });
 
-  it("shows error state and retries when clicked", async () => {
+  it("shows error state with non-colour label and retries when clicked", async () => {
     seedAdminToken();
     const getFeedSpy = vi
       .spyOn(apiClient, "getFeed")
@@ -84,7 +84,9 @@ describe("LiveFeedPage", () => {
     const user = userEvent.setup();
     renderApp();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Can't load events right now.");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Error");
+    expect(alert).toHaveTextContent("Can't load events right now.");
     await user.click(screen.getByRole("button", { name: "Retry" }));
 
     expect(await screen.findByText("Payment #1 received from Acme")).toBeInTheDocument();
@@ -92,7 +94,7 @@ describe("LiveFeedPage", () => {
     expect(getFeedSpy).toHaveBeenCalledTimes(2);
   });
 
-  it("queues live items behind the new events button and shows them without duplicates", async () => {
+  it("shows Live once and hides header Refresh while connected", async () => {
     seedAdminToken();
     let streamCallbacks: FeedStreamCallbacks | null = null;
 
@@ -111,26 +113,65 @@ describe("LiveFeedPage", () => {
     renderApp();
 
     expect(await screen.findByText("Payment #10 received from Acme")).toBeInTheDocument();
-    const feedSection = screen.getByRole("region", { name: "Live feed" });
-    expect(await within(feedSection).findByText("Live")).toBeInTheDocument();
+    // "Live" status appears exactly once (not duplicated in rail/header).
+    expect(await screen.findAllByText("Live")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
 
     act(() => {
-      // Duplicate of existing item #10 must be ignored
+      // Duplicate of existing item #10 must be ignored.
       streamCallbacks?.onItem(makeItem(10));
       streamCallbacks?.onItem(makeItem(11));
       streamCallbacks?.onItem(makeItem(12));
     });
 
-    const showBtn = await screen.findByRole("button", { name: "2 new events" });
+    const showBtn = await screen.findByRole("button", { name: "Show 2 new events" });
     expect(screen.queryByText("Payment #11 received from Acme")).not.toBeInTheDocument();
 
     await user.click(showBtn);
-    expect(screen.getByText("Payment #11 received from Acme")).toBeInTheDocument();
+    const row11 = screen.getByText("Payment #11 received from Acme").closest("article")!;
+    const row10 = screen.getByText("Payment #10 received from Acme").closest("article")!;
+    expect(row11).toHaveAttribute("data-new", "true");
+    expect(row10).toHaveAttribute("data-new", "false");
     expect(screen.getByText("Payment #12 received from Acme")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /new event/i })).not.toBeInTheDocument();
   });
 
-  it("shows disconnected banner and catches up via updates watermark on reconnect", async () => {
+  it("clears the new-row tint after the fade delay", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    seedAdminToken();
+    let streamCallbacks: FeedStreamCallbacks | null = null;
+
+    vi.spyOn(apiClient, "getFeed").mockResolvedValue({
+      items: [makeItem(10)],
+      nextCursor: null,
+      watermark: 10,
+    });
+    vi.spyOn(apiClient, "openFeedStream").mockImplementation(async (_t, cb, signal) => {
+      streamCallbacks = cb;
+      cb.onOpen?.();
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    });
+
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp();
+
+    await screen.findByText("Payment #10 received from Acme");
+    await screen.findAllByText("Live");
+    act(() => {
+      streamCallbacks?.onItem(makeItem(11));
+    });
+    await user.click(await screen.findByRole("button", { name: "Show 1 new event" }));
+
+    const row11 = screen.getByText("Payment #11 received from Acme").closest("article")!;
+    expect(row11).toHaveAttribute("data-new", "true");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2300);
+    });
+    expect(row11).toHaveAttribute("data-new", "false");
+  });
+
+  it("shows disconnected banner, header Refresh, and catches up via updates on reconnect", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     seedAdminToken();
 
@@ -181,6 +222,8 @@ describe("LiveFeedPage", () => {
     expect(
       await screen.findByText("Connection lost. New events will appear when you reconnect."),
     ).toBeInTheDocument();
+    // Refresh button appears only while disconnected.
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1100);
@@ -199,13 +242,14 @@ describe("LiveFeedPage", () => {
       expect.any(AbortSignal),
     );
 
-    const newEventsButton = await screen.findByRole("button", { name: "2 new events" });
+    const newEventsButton = await screen.findByRole("button", { name: "Show 2 new events" });
     await user.click(newEventsButton);
     expect(screen.getByText("Payment #11 received from Acme")).toBeInTheDocument();
     expect(screen.getByText("Payment #12 received from Acme")).toBeInTheDocument();
     expect(
       screen.queryByText("Connection lost. New events will appear when you reconnect."),
     ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
   });
 
   it("loads older events using nextCursor", async () => {
@@ -252,7 +296,7 @@ describe("LiveFeedPage", () => {
     expect(window.sessionStorage.getItem("eventripple.jwt")).toBeNull();
   });
 
-  it("uses plain wording with no developer terms in visible text", async () => {
+  it("uses plain wording with no developer terms or middle dots in UI chrome", async () => {
     seedAdminToken();
     vi.spyOn(apiClient, "getFeed").mockResolvedValue({
       items: [makeItem(1, { notable: true })],
@@ -270,9 +314,10 @@ describe("LiveFeedPage", () => {
     expect(text).not.toMatch(/\bSSE\b/i);
     expect(text).not.toMatch(/watermark/i);
     expect(text).not.toContain("/api/");
+    expect(text).not.toContain("·");
   });
 
-  it("groups rows by local day and keeps headings correct after live items and Load older", async () => {
+  it("groups rows by local day and omits repeated person/ID from details", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date(2026, 11, 28, 15, 0, 0));
     seedAdminToken();
@@ -314,23 +359,26 @@ describe("LiveFeedPage", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Today" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Yesterday" })).toBeInTheDocument();
 
-    // Details line: item 1 lacks Asha so keeps source + Asha with symmetric · separator
-    const row1 = screen.getByText("Invoice INV-1 updated").closest("article");
-    expect(row1).toHaveTextContent("billing·Asha");
-    // Item 2 has both Asha and INV-2 in title so shows source only
-    const row2 = screen.getByText("Asha created invoice INV-2").closest("article");
-    expect(row2).not.toHaveTextContent("·");
+    // Item 1 lacks Asha so keeps Asha underneath without middle dots; source sits in its own column.
+    const row1 = screen.getByText("Invoice INV-1 updated").closest("article")!;
+    expect(within(row1).getByText("Asha")).toBeInTheDocument();
+    expect(row1).not.toHaveTextContent("·");
 
-    // Live item arrives for Today -> stays in the single Today group
+    // Item 2 already contains both Asha and INV-2 in the title.
+    const row2 = screen.getByText("Asha created invoice INV-2").closest("article")!;
+    expect(within(row2).queryByText("Asha")).not.toBeInTheDocument();
+    expect(within(row2).queryByText("INV-2")).not.toBeInTheDocument();
+
+    // Live item stays in the single Today group.
     act(() => {
       streamCallbacks?.onItem(
         makeItem(5, { occurredAt: todayLive, renderedText: "Asha paid INV-5", subject: "INV-5" }),
       );
     });
-    await user.click(await screen.findByRole("button", { name: "1 new event" }));
+    await user.click(await screen.findByRole("button", { name: "Show 1 new event" }));
     expect(screen.getAllByRole("heading", { level: 2, name: "Today" })).toHaveLength(1);
 
-    // Load older merges into Yesterday and adds previous-year group heading
+    // Load older merges into Yesterday and adds previous-year heading.
     await user.click(screen.getByRole("button", { name: "Load older" }));
     expect(await screen.findByRole("heading", { level: 2, name: "Wed, 31 Dec 2025" })).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 2, name: "Yesterday" })).toHaveLength(1);

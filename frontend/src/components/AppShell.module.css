@@ -12,7 +12,7 @@
   display: flex;
   flex-direction: column;
   background-color: var(--color-navy);
-  color: #ffffff;
+  color: var(--color-on-navy);
   border-right: 1px solid var(--color-navy);
 }
 
@@ -20,16 +20,24 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-5) var(--space-5) var(--space-4);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--color-navy-divider);
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   font-family: var(--font-heading);
-  font-size: 18px;
-  font-weight: 600;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
   letter-spacing: -0.02em;
-  color: #ffffff;
+  color: var(--color-on-navy);
+}
+
+.brandMark {
+  flex-shrink: 0;
+  color: var(--color-teal-accent);
 }
 
 .nav {
@@ -40,93 +48,74 @@
   overflow-y: auto;
 }
 
-.navLink {
+.navLink,
+.signOutButton {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  width: 100%;
   min-height: var(--touch-target);
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-4);
+  background: transparent;
+  border: none;
+  border-left: 3px solid transparent;
   color: var(--color-navy-muted);
   text-decoration: none;
-  font-size: 14px;
-  font-weight: 500;
-  border-left: 3px solid transparent;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  text-align: left;
+  cursor: pointer;
 }
 
-.navLink:hover {
-  color: #ffffff;
+.navIcon {
+  flex-shrink: 0;
+}
+
+.navLink:hover,
+.signOutButton:hover {
+  color: var(--color-on-navy);
   background-color: var(--color-navy-soft);
 }
 
-.navLink:focus-visible {
+.navLink:focus-visible,
+.signOutButton:focus-visible {
   outline: 2px solid var(--color-teal-accent);
   outline-offset: -2px;
 }
 
 .navLinkActive {
-  color: #ffffff;
+  color: var(--color-on-navy);
+  font-weight: var(--weight-semibold);
   border-left-color: var(--color-teal-accent);
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: var(--color-navy-active-bg);
 }
 
 .railFooter {
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
-  padding: var(--space-4) var(--space-5);
+  border-top: 1px solid var(--color-navy-divider);
+  padding: var(--space-3) 0 var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-}
-
-.statusText {
-  font-size: 13px;
-  color: var(--color-teal-accent); /* 4.98:1 on #0D2C6E */
-  font-weight: 500;
-}
-
-.statusDisconnected {
-  color: #ffd7a8;
+  gap: var(--space-2);
 }
 
 .userRow {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
+  padding: 0 var(--space-4);
   min-width: 0;
 }
 
 .userName {
-  font-size: 13px;
-  color: #ffffff;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-on-navy);
   overflow-wrap: anywhere;
 }
 
 .userRole {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-navy-muted);
-}
-
-.signOutButton {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 36px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  color: var(--color-navy-muted);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  text-align: left;
-}
-
-.signOutButton:hover {
-  color: #ffffff;
-}
-
-.signOutButton:focus-visible {
-  outline: 2px solid var(--color-teal-accent);
-  outline-offset: 2px;
 }
 
 .topBar {
@@ -141,10 +130,15 @@
   min-width: var(--touch-target);
   min-height: var(--touch-target);
   background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  border: none;
   border-radius: var(--radius-sm);
-  color: #ffffff;
+  color: var(--color-on-navy);
   cursor: pointer;
+}
+
+.menuButton:hover,
+.closeButton:hover {
+  background-color: var(--color-navy-soft);
 }
 
 .menuButton:focus-visible,
@@ -163,11 +157,12 @@
 
 .main {
   min-width: 0;
-  padding: var(--space-8) var(--space-10);
+  padding: var(--space-8);
 }
 
 .mainInner {
-  max-width: var(--content-max-width);
+  width: 100%;
+  margin: 0;
   min-width: 0;
 }
 
@@ -183,22 +178,11 @@
     z-index: 20;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: var(--space-2);
     height: var(--topbar-height);
-    padding: 0 var(--space-3);
+    padding: 0 var(--space-2);
     background-color: var(--color-navy);
-    color: #ffffff;
-  }
-
-  .topBarStatus {
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--color-teal-accent);
-    white-space: nowrap;
-  }
-
-  .topBarStatusDisconnected {
-    color: #ffd7a8;
+    color: var(--color-on-navy);
   }
 
   .rail {
@@ -225,7 +209,7 @@
     position: fixed;
     inset: 0;
     z-index: 30;
-    background-color: rgba(13, 44, 110, 0.45);
+    background-color: var(--color-backdrop);
     border: none;
     padding: 0;
   }
@@ -234,11 +218,19 @@
     display: block;
   }
 
-  .signOutButton {
-    min-height: var(--touch-target);
-  }
-
   .main {
-    padding: var(--space-5) var(--space-4) var(--space-8);
+    padding: var(--space-6) var(--space-4) var(--space-8);
+  }
+}
+
+@media (max-width: 767px) {
+  .main {
+    padding: var(--space-4) var(--space-4) var(--space-8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail {
+    transition: none;
   }
 }
