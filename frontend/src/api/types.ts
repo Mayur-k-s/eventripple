@@ -183,3 +183,28 @@ export interface NotificationResponse {
   lastError: string | null;
   sentAt: string | null;
 }
+
+export interface EventNotificationSummary {
+  status: NotificationStatus;
+  attempts: number;
+  nextAttemptAt: string;
+  sentAt: string | null;
+  lastError: string | null;
+}
+
+export interface EventDetailResponse {
+  id: number;
+  source: string;
+  externalId: string;
+  type: string;
+  actor: string | null;
+  actorId: string | null;
+  subject: string | null;
+  occurredAt: string;
+  receivedAt: string;
+  status: EventStatus;
+  attempts: number;
+  failureReason: string | null;
+  data: Record<string, unknown> | null;
+  notification: EventNotificationSummary | null;
+}

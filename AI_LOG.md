@@ -714,6 +714,21 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Phase 4: Event Detail API & Drawer (29 Dec 2026)
+
+- **Goal & what was asked:** Add `GET /api/events/{id}` allowing `ADMIN` and `USER` (blocking `SERVICE` tokens with `403`), with raw `data`, `failureReason`, and Slack `lastError` returned **only for `ADMIN`** (enforced in backend and tested). Add `EventDetailDrawer` wired to `FeedRow` on Live feed and History. Also harden `NotificationSender.markSent` with `AND status = 'PENDING'`.
+- **What was built:**
+  - Backend: `EventDetailResponse.java`, `EventDetailService.java`, `EventController.java`, `SecurityConfig.java` (`GET /api/events/*` → `ADMIN`, `USER`), `NotificationDeliveryRepository.java` (`findByEventId`), `NotificationSender.java` (`AND status = 'PENDING'`), `EventDetailServiceTest.java`, `EventDetailIntegrationTest.java`.
+  - Frontend: `frontend/src/api/{types.ts,client.ts,client.test.ts}`, `frontend/src/components/EventDetailDrawer.{tsx,module.css,test.tsx}`, `frontend/src/components/FeedRow.{tsx,module.css,test.tsx}`, `frontend/src/pages/{LiveFeedPage,LiveFeedPage.test,HistoryPage}.tsx`, `frontend/e2e/event-detail.spec.ts`.
+  - Docs: updated API table in `docs/design.md`.
+- **How it was verified (real outputs):**
+  - Backend `clean verify org.pitest:pitest-maven:mutationCoverage`: `155/155` tests passed; JaCoCo line `97.64%` (`2113/2164`), branch `90.82%` (`683/752`); PIT `90%` (`199/222`).
+  - Frontend `npm run typecheck && npm run test:coverage && npm run build`: `22/22` test files, `134/134` tests passed; Stmts `94.95%`, Branches `90.07%`, Funcs `96.09%`, Lines `95.16%`; `vite build` succeeded.
+- **Problems and fixes:** `EventDetailServiceTest` initially called a non-existent `NotificationDelivery` constructor; switched to mocking `NotificationDelivery`. Initial Phase 4 frontend branches dipped to `88.95%` (new `FeedRow` interactive branches); added `FeedRow.test.tsx`, `LiveFeedPage` drawer open/close test, and null-timestamp/inner-click assertions in `EventDetailDrawer.test.tsx` to reach `90.07%`.
+- **Still pending:** Playwright execution of `event-detail.spec.ts` (Phase 7), Phases 5–7.
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).

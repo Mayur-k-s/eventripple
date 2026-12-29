@@ -59,6 +59,7 @@ public class SecurityConfig {
                     }
                     auth.requestMatchers(HttpMethod.POST, "/api/events/test").hasRole("ADMIN");
                     auth.requestMatchers(HttpMethod.POST, "/api/events").hasAnyRole("ADMIN", "SERVICE");
+                    auth.requestMatchers(HttpMethod.GET, "/api/events/*").hasAnyRole("ADMIN", "USER");
                     auth.requestMatchers(HttpMethod.POST, "/api/feed-templates").hasRole("ADMIN");
                     auth.requestMatchers(HttpMethod.PUT, "/api/feed-templates/**").hasRole("ADMIN");
                     auth.requestMatchers(HttpMethod.DELETE, "/api/feed-templates/**").hasRole("ADMIN");

@@ -225,5 +225,11 @@ describe("apiClient", () => {
     spy.mockResolvedValueOnce(mockJsonResponse({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
     await apiClient.listNotifications("tok");
     expect(String(spy.mock.calls[0][0])).toBe("/api/notifications?page=0&size=20");
+
+    spy.mockClear();
+    spy.mockResolvedValueOnce(mockJsonResponse({ id: 9, source: "billing", status: "PROCESSED" }));
+    const detail = await apiClient.getEventDetail("tok", 9);
+    expect(String(spy.mock.calls[0][0])).toBe("/api/events/9");
+    expect(detail.id).toBe(9);
   });
 });

@@ -2,6 +2,7 @@ import { createSseParser } from "./sse";
 import type {
   ApiErrorBody,
   EventAcceptedResponse,
+  EventDetailResponse,
   EventRequest,
   FailedEventResponse,
   FailedEventStatus,
@@ -242,6 +243,16 @@ export const apiClient = {
     return requestJson<EventAcceptedResponse>(token, "/api/events/test", {
       method: "POST",
       body: payload,
+    });
+  },
+
+  getEventDetail(
+    token: string,
+    eventId: number,
+    signal?: AbortSignal,
+  ): Promise<EventDetailResponse> {
+    return requestJson<EventDetailResponse>(token, `/api/events/${eventId}`, {
+      signal,
     });
   },
 

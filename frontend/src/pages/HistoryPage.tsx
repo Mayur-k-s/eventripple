@@ -4,6 +4,7 @@ import { ApiError, apiClient } from "../api/client";
 import type { FeedFacetsResponse, FeedItemResponse } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Button } from "../components/Button";
+import { EventDetailDrawer } from "../components/EventDetailDrawer";
 import { FeedRow } from "../components/FeedRow";
 import { Input, Select } from "../components/Input";
 import { StatePanel } from "../components/StatePanel";
@@ -46,6 +47,7 @@ export function HistoryPage() {
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [selectedItem, setSelectedItem] = useState<FeedItemResponse | null>(null);
 
   const requestIdRef = useRef(0);
   const seenIdsRef = useRef<Set<number>>(new Set());
@@ -281,7 +283,7 @@ export function HistoryPage() {
                       {group.heading}
                     </h2>
                     {group.items.map((item) => (
-                      <FeedRow key={item.id} item={item} />
+                      <FeedRow key={item.id} item={item} onSelect={setSelectedItem} />
                     ))}
                   </section>
                 ))}
@@ -401,6 +403,10 @@ export function HistoryPage() {
           </Button>
         </aside>
       </div>
+
+      {selectedItem ? (
+        <EventDetailDrawer item={selectedItem} onClose={() => setSelectedItem(null)} />
+      ) : null}
     </section>
   );
 }

@@ -559,4 +559,41 @@ describe("LiveFeedPage", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Yesterday" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Sun, 27 Dec" })).toBeInTheDocument();
   });
+
+  it("opens and closes event detail drawer when clicking a feed row", async () => {
+    seedAdminToken();
+    vi.spyOn(apiClient, "getFeed").mockResolvedValue({
+      items: [makeItem(5, { eventId: 50, renderedText: "Openable event" })],
+      nextCursor: null,
+      watermark: 5,
+    });
+    vi.spyOn(apiClient, "openFeedStream").mockImplementation(async (_t, cb, signal) => {
+      cb.onOpen?.();
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    });
+    vi.spyOn(apiClient, "getEventDetail").mockResolvedValue({
+      id: 50,
+      source: "billing",
+      externalId: "evt-50",
+      type: "payment.received",
+      actor: "Asha",
+      actorId: "u-1",
+      subject: "Acme",
+      occurredAt: "2026-12-28T10:00:00.000Z",
+      receivedAt: "2026-12-28T10:00:01.000Z",
+      status: "PROCESSED",
+      attempts: 1,
+      failureReason: null,
+      data: { ok: true },
+      notification: null,
+    });
+
+    const user = userEvent.setup();
+    renderApp();
+
+    await user.click(await screen.findByText("Openable event"));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
 });

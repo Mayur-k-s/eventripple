@@ -8,9 +8,16 @@ import styles from "./FeedRow.module.css";
 export interface FeedRowProps {
   item: FeedItemResponse;
   isNew?: boolean;
+  isActive?: boolean;
+  onSelect?: (item: FeedItemResponse) => void;
 }
 
-export function FeedRow({ item, isNew = false }: FeedRowProps) {
+export function FeedRow({
+  item,
+  isNew = false,
+  isActive = false,
+  onSelect,
+}: FeedRowProps) {
   const details = getFeedRowDetails(item);
   const sourceLower = item.source.trim().toLowerCase();
   const extras = details.filter((part) => part.toLowerCase() !== sourceLower);
@@ -20,15 +27,33 @@ export function FeedRow({ item, isNew = false }: FeedRowProps) {
     styles.row,
     item.notable ? styles.notable : "",
     isNew ? styles.rowNew : "",
+    isActive ? styles.rowActive : "",
+    onSelect ? styles.rowInteractive : "",
   ]
     .filter(Boolean)
     .join(" ");
+
+  function handleKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+    if (!onSelect) {
+      return;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onSelect(item);
+    }
+  }
 
   return (
     <article
       className={rowClasses}
       data-notable={item.notable ? "true" : "false"}
       data-new={isNew ? "true" : "false"}
+      data-active={isActive ? "true" : "false"}
+      data-event-id={item.eventId}
+      tabIndex={onSelect ? 0 : undefined}
+      aria-current={isActive ? "true" : undefined}
+      onClick={onSelect ? () => onSelect(item) : undefined}
+      onKeyDown={onSelect ? handleKeyDown : undefined}
     >
       <div className={styles.mobileMeta}>
         <time className="tabular" dateTime={item.occurredAt} title={item.occurredAt}>

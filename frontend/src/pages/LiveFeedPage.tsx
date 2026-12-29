@@ -5,6 +5,7 @@ import type { FeedItemResponse } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import type { ConnectionState } from "../components/AppShell";
 import { Button } from "../components/Button";
+import { EventDetailDrawer } from "../components/EventDetailDrawer";
 import { FeedRow } from "../components/FeedRow";
 import { ICON_SIZE, ICON_STROKE } from "../components/Icon";
 import { StatePanel } from "../components/StatePanel";
@@ -52,6 +53,7 @@ export function LiveFeedPage({
   const [reloadNonce, setReloadNonce] = useState(0);
   const [todayKey, setTodayKey] = useState<string>(() => getLocalDateKey(new Date()));
   const [freshIds, setFreshIds] = useState<Set<number>>(() => new Set());
+  const [selectedItem, setSelectedItem] = useState<FeedItemResponse | null>(null);
 
   const seenIdsRef = useRef<Set<number>>(new Set());
   const watermarkRef = useRef<number>(0);
@@ -415,7 +417,12 @@ export function LiveFeedPage({
                   {group.heading}
                 </h2>
                 {group.items.map((item) => (
-                  <FeedRow key={item.id} item={item} isNew={freshIds.has(item.id)} />
+                  <FeedRow
+                    key={item.id}
+                    item={item}
+                    isNew={freshIds.has(item.id)}
+                    onSelect={setSelectedItem}
+                  />
                 ))}
               </section>
             ))}
@@ -441,6 +448,10 @@ export function LiveFeedPage({
           ) : null}
         </>
       )}
+
+      {selectedItem ? (
+        <EventDetailDrawer item={selectedItem} onClose={() => setSelectedItem(null)} />
+      ) : null}
     </section>
   );
 }

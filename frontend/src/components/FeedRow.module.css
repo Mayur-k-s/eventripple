@@ -17,6 +17,21 @@
   background-color: var(--color-bg);
 }
 
+.rowInteractive {
+  cursor: pointer;
+}
+
+.rowInteractive:focus-visible {
+  outline: 2px solid var(--color-navy);
+  outline-offset: -2px;
+}
+
+.rowActive {
+  background-color: var(--color-surface-subtle);
+  outline: 2px solid var(--color-navy);
+  outline-offset: -2px;
+}
+
 .notable {
   border-left-color: var(--color-teal-accent);
 }

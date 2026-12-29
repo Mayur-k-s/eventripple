@@ -182,6 +182,7 @@ At 10 lakh rows the indexes give the speed, not the partitions. Partitions help 
 | --- | --- | --- | --- |
 | POST /api/events | id?, source, type, occurredAt, actor?, actorId?, subject?, data? (64 KB max) | 202 {eventId, status} | 400, 401, 403, 413, 429 |
 | POST /api/events/test | same body | 202 {eventId, status} | 400, 401, 403, 429 |
+| GET /api/events/{id} *(built — ADMIN & USER)* | none | 200 event detail + optional Slack summary (`data`, `failureReason`, Slack `lastError` for `ADMIN` only) | 401, 403, 404 |
 | GET /api/feed | type, source, actor, actorId, from, to, cursor, limit (50, max 100) | 200 {items, nextCursor, watermark} | 400, 401 |
 | GET /api/feed/updates | since, same filters | 200 {items, watermark, hasMore} | 400, 401 |
 | GET /api/feed/stream *(built — Phase 6)* | none | 200, text/event-stream (25 s heartbeat, no proxy buffering) | 400, 401, 503 |
