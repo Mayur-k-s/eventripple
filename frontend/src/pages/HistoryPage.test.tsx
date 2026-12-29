@@ -311,4 +311,47 @@ describe("HistoryPage", () => {
     renderHistory();
     expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
   });
+
+  it("supports keyboard shortcuts j, Enter, ?, and / on History", async () => {
+    vi.spyOn(apiClient, "getFacets").mockResolvedValue(DEFAULT_FACETS);
+    vi.spyOn(apiClient, "getFeed").mockResolvedValue({
+      items: [makeItem(10, { eventId: 100 })],
+      nextCursor: null,
+      watermark: 10,
+    });
+    vi.spyOn(apiClient, "getEventDetail").mockResolvedValue({
+      id: 100,
+      source: "billing",
+      externalId: "evt-100",
+      type: "invoice.created",
+      actor: "Asha",
+      actorId: "u-1",
+      subject: "INV-10",
+      occurredAt: "2026-12-28T10:00:00.000Z",
+      receivedAt: "2026-12-28T10:00:01.000Z",
+      status: "PROCESSED",
+      attempts: 1,
+      failureReason: null,
+      data: null,
+      notification: null,
+    });
+
+    const user = userEvent.setup();
+    renderHistory();
+    await screen.findByText("Asha created invoice INV-10");
+
+    await user.keyboard("?");
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Keyboard shortcuts");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.keyboard("j");
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Event #100");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.keyboard("/");
+    expect(screen.getByLabelText("Person")).toHaveFocus();
+  });
 });

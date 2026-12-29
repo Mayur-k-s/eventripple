@@ -729,6 +729,18 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Phase 5: Feed Keyboard Shortcuts (29 Dec 2026)
+
+- **Goal & what was asked:** Add keyboard shortcuts to the feed (`j`/`k` navigate rows, `Enter` opens Event detail drawer, `r` reveals queued new events or refreshes when disconnected, `/` jumps to History filters, `?` toggles help dialog, `Escape` closes dialog or clears selection), ignoring keystrokes inside form controls / `contentEditable` or with `Ctrl`/`Meta`/`Alt`.
+- **What was built:**
+  - `frontend/src/hooks/useFeedShortcuts.{ts,test.tsx}`, `frontend/src/components/ShortcutsDialog.{tsx,module.css,test.tsx}`, wired into `frontend/src/pages/{LiveFeedPage,LiveFeedPage.module.css,LiveFeedPage.test,HistoryPage,HistoryPage.test}`, plus `frontend/e2e/shortcuts.spec.ts`.
+- **How it was verified (real outputs):**
+  - Frontend `npm run typecheck && npm run test:coverage && npm run build`: `24/24` test files, `138/138` tests passed; Stmts `95.13%`, Branches `90.13%`, Funcs `96.39%`, Lines `95.38%`; `vite build` succeeded.
+- **Problems and fixes:** Initial Phase 5 branches dipped to `89.53%`; added shortcut tests inside `HistoryPage.test.tsx` and `LiveFeedPage.test.tsx` (and removed redundant `useCallback` wrapper) to reach `90.13%`.
+- **Still pending:** Playwright execution of `shortcuts.spec.ts` (Phase 7), Phases 6–7.
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).

@@ -595,5 +595,22 @@ describe("LiveFeedPage", () => {
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // Shortcuts button opens help dialog; Escape closes it; j + Enter opens drawer.
+    await user.click(screen.getByRole("button", { name: "Shortcuts (?)" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Keyboard shortcuts");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.keyboard("j");
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Event #50");
+    await user.keyboard("{Escape}");
+    await user.keyboard("?");
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Keyboard shortcuts");
+    await user.keyboard("{Escape}");
+    await user.keyboard("r");
+    await user.keyboard("/");
+    expect(await screen.findByRole("heading", { name: "History" })).toBeInTheDocument();
   });
 });
