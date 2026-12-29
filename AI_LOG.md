@@ -790,6 +790,41 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Register, Login, and Logout — Branch `auth-login` (29 Dec 2026)
+
+- **Goal & what was asked:** Build register, login, and logout A to Z for the dashboard (`backend/` + `frontend/`) and all three sample apps (`billing`, `crm`, `support` via `sample-apps/producer-core/`), on new branch `auth-login` from `main` (`8c06c07`), with BCrypt 8–72 UTF-8 byte passwords, first admin from env vars (no default password), 429 rate limiting, identical login error for unknown user/wrong password, HttpOnly + SameSite=Strict session cookies + CSRF for sample apps, new Flyway migrations only + checksum update, all quality gates kept, 3 consecutive Playwright E2E runs on `_e2e` databases, updated docs/config, and small local Conventional Commits without pushing or merging.
+- **What was built (branch `auth-login`):**
+  - `c7401c8` (`feat(auth)`): `backend/` auth API (`POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`), `V9__create_app_user.sql` + `ci/flyway-checksums.sha256`, `PasswordPolicy` (8–72 UTF-8 bytes), `JwtTokenIssuer` (HS256, 3600s default), `AuthRateLimitService` (429 + `Retry-After`, default 5/60s), `FirstAdminBootstrapRunner` (`ADMIN_BOOTSTRAP_*`, no default password), dummy BCrypt check on unknown email, `toString()` redaction, `AuthServiceTest` + `AuthIntegrationTest`, updated `SchemaIntegrationTest` (`V1`–`V9` + `app_user`), added `auth.service.*` to PIT `targetClasses`.
+  - `2d05e47` (`feat(frontend)`): replaced `TokenGatePage` with `LoginPage` (`/login`) and `RegisterPage` (`/register`), updated `AuthContext`/`token.ts`/`client.ts`/`AppShell`/`App.tsx`, logout footnote documenting JWT non-revocation, expired session redirect notice, updated tests.
+  - `6d9717e` (`feat(sample-apps)`): added `V2__create_producer_user.sql`, `ProducerSecurityConfig` (`HttpOnly`, `SameSite=Strict`, `XSRF-<SOURCE>` / `X-XSRF-TOKEN`, `noDefaultUserDetailsService`), distinct session cookie names (`ER_BILLING_SESSION`, `ER_CRM_SESSION`, `ER_SUPPORT_SESSION`), `ProducerAuthService`/`ProducerPasswordPolicy`/`ProducerRateLimitService`, `AuthController` (rotates session ID on login and register), `RecordController` default actor fallback to signed-in `displayName`, shared static HTML/CSS/JS login/register/logout UI (`textContent`/DOM only, zero `innerHTML`), updated `ProducerOutboxIntegrationTest`, added `ProducerAuthIntegrationTest`.
+  - `ea67486` (`test(e2e)`): updated Playwright helpers and all 8 existing specs to sign in via real Login/Register UI (runtime admin credentials from env, no secrets in repo), added `frontend/e2e/auth.spec.ts` (register, USER role enforcement, API role-escalation ignored, duplicate 409, identical login error, expired session notice, mocked 429 UI state, admin login, sample-app 401/403).
+  - Docs/config commit (follow-up): `.env.example`, `docker-compose.yml`, `README.md`, `docs/design.md`, `AI_LOG.md`.
+- **How it was verified (real outputs):**
+  - Backend: `165/165` tests passed (0 failures/errors/skipped), JaCoCo `97.80%` lines (`2354/2407`, gate ≥ 95%) and `91.08%` branches (`745/818`, gate ≥ 90%), PIT `241/284 = 85%` (gate ≥ 85%, `BUILD SUCCESS` in `55.630 s`).
+  - Frontend: `typecheck` passed, Vitest `26/26` files / `133/133` tests passed, coverage `95.39%` statements / `90.15%` branches / `96.69%` functions / `95.59%` lines (all ≥ 90%), `vite build` passed.
+  - Sample apps: `./mvnw -B clean verify` `5/5` modules `BUILD SUCCESS` (`producer-core` 22/22, `billing-app` 2/2, `crm-app` 2/2, `support-app` 2/2); `node --check app.js` passed with zero unsafe HTML sinks.
+  - Flyway checksums: `./ci/scripts/check-flyway.sh` `11/11` `OK` (`V1`–`V9` backend, `V1`–`V2` sample-apps). `sh -n ./ci/scripts/run-smoke-test.sh` passed.
+  - Playwright E2E (isolated `_e2e` DBs, `retries: 0`): Run 1 `12 passed (59.2s)`, Run 2 `12 passed (51.4s)`, Run 3 `12 passed (49.2s)`.
+  - Live rate-limit curl check against E2E backend: attempts 1–4 `401`, attempts 5–6 `429` with `Retry-After: 1` (Run 3's failed login was inside the same 60s window).
+  - Screenshots reviewed: `login-1440.png`, `login-360.png`, `register-1440.png`, `register-360.png`, `sample-billing-1440.png`, `sample-billing-360.png` — clean layouts, no overflow.
+  - Gitleaks: `./ci/scripts/run-gitleaks.sh` scanned `50 commits` — `no leaks found` (exit `0`).
+  - Restored dev servers verified `200`: `:8081/actuator/health`, `:8091/api/app-info`, `:8092/api/app-info`, `:8093/api/app-info`, `:5173/`.
+- **Problems and fixes (real mistakes caught by tests):**
+  - `SchemaIntegrationTest.allMigrationsApplyToEmptyDatabase` expected `["1".."8"]`; updated to `["1".."9"]` and asserted `app_user`.
+  - Backend branch coverage was `0.8985` (`735/818`) after adding `auth/`; added meaningful edge-case tests in `AuthServiceTest` (`AuthRateLimitService` window expiry + cap eviction, `AuthService` null/blank IP & email normalization, `SecurityProperties` null setters, `FirstAdminBootstrapRunner` password-only check), raising branch coverage to `91.08%`.
+  - `ProducerAuthIntegrationTest` caught swapped `CreateRecordRequest` constructor arguments (`actor` vs `subject`) in `RecordController.java` — fixed to `(type, subject, displayName, actorId, occurredAt, data)`.
+  - `AuthController.register` in `producer-core` was passing `rotateSessionId=false`; changed to `true` to prevent session fixation on registration and ensure fresh `ER_*_SESSION` `Set-Cookie` emission.
+  - `AuthServiceTest:99` stubbing reused `when(...).thenThrow(...)` after a throwing stub; switched to `doThrow(...).when(...)`.
+  - `auth.spec.ts` initially wrote expired token under `eventripple.jwt` typo `eventripple.token`; fixed to `eventripple.jwt`.
+- **Design decisions:**
+  - Stateless JWT logout: clears browser `sessionStorage` only; documented explicitly that logout does not revoke an issued JWT (`1h` expiry).
+  - Distinct per-app cookie names (`ER_{BILLING,CRM,SUPPORT}_SESSION`, `XSRF-{BILLING,CRM,SUPPORT}`) so `127.0.0.1:8091–8093` do not overwrite each other.
+  - Kept `429` mocked inside `auth.spec.ts` so 3 consecutive runs do not lock out `127.0.0.1`, paired with real `429` proof in `AuthIntegrationTest`, `ProducerAuthIntegrationTest`, and the live curl check.
+  - Added `UserDetailsService` stub bean (`noDefaultUserDetailsService`) in `ProducerSecurityConfig` so Spring Boot stops logging a generated dev password.
+- **Still pending:** Push/merge `auth-login` (not done per instruction); run Jenkins/GitHub CI on the branch once pushed; real Slack webhook URL test; optional AWS deployment.
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).

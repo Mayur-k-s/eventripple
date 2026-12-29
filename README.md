@@ -2,7 +2,7 @@
 
 EventRipple is an activity feed aggregator. Source services send events to a single API, a worker turns each event into a readable feed item, people browse and filter the feed, and notable events can be forwarded to Slack.
 
-This repository contains the Spring Boot backend (`backend/`, Java 25, Spring Boot 4.2.1, MySQL 8.4, RabbitMQ 4, Flyway `V1`–`V8`, SSE, JWT security, Slack notifier, failed-event replay, Actuator, Testcontainers), the React dashboard (`frontend/`), multi-module sample producer apps (`sample-apps/`), Playwright browser E2E tests (`frontend/e2e/`), local CI (`ci/`), and GitHub Actions (`.github/workflows/`).
+This repository contains the Spring Boot backend (`backend/`, Java 25, Spring Boot 4.2.1, MySQL 8.4, RabbitMQ 4, Flyway `V1`–`V9`, SSE, JWT auth + security, Slack notifier, failed-event replay, Actuator, Testcontainers), the React dashboard (`frontend/`), multi-module sample producer apps (`sample-apps/`, Flyway `V1`–`V2`, session auth + CSRF), Playwright browser E2E tests (`frontend/e2e/`), local CI (`ci/`), and GitHub Actions (`.github/workflows/`).
 
 ## Prerequisites
 
@@ -65,11 +65,30 @@ npx --yes prisma@7.10.0 studio --url "$DB_URL" --port "${DB_VIEWER_PORT:-5556}"
 
 Never run `prisma migrate` or `prisma db push`; Flyway owns the schema.
 
-## Authentication tokens (dev)
+## Authentication & first admin
 
-All `/api/**` endpoints require an HS256 Bearer JWT signed with `JWT_SECRET` (at least 32 bytes, set in `.env` with no default). Only `/actuator/health/**` (and Swagger UI in `dev` only, with an **Authorize** button) are open without a token.
+Dashboard users register and sign in with email and password (`POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`). Passwords are hashed with BCrypt and must be **8 to 72 UTF-8 bytes**. Registration always creates a `USER` (member) account; roles stay `ADMIN` and `USER`. Issued HS256 JWTs expire after **1 hour** (`JWT_TTL_SECONDS=3600`). Repeated failed logins and registrations are rate limited with `429` + `Retry-After` (`AUTH_RATE_LIMIT_MAX=5`, `AUTH_RATE_LIMIT_WINDOW_SECONDS=60`).
 
-Generate local tokens for `admin`, `user`, `billing`, `crm`, and `support` (default expiry 24h; override with `JWT_TTL_SECONDS`):
+> **Logout note:** Dashboard logout clears the browser tab's `sessionStorage` only and **does not revoke an issued JWT**. An already-issued token stays accepted by the API until its 1-hour `exp`.
+
+### Create the first admin (no default password)
+
+Set the three bootstrap environment variables when starting the backend (never commit a real password to `.env.example` or the repository):
+
+```bash
+ADMIN_BOOTSTRAP_EMAIL=admin@example.com \
+ADMIN_BOOTSTRAP_NAME=Admin \
+ADMIN_BOOTSTRAP_PASSWORD='replace-with-8-to-72-byte-password' \
+SPRING_PROFILES_ACTIVE=dev ./mvnw spring-boot:run
+```
+
+If that email does not already exist in `app_user`, the startup runner creates the `ADMIN` account with a BCrypt hash. If `ADMIN_BOOTSTRAP_PASSWORD` is blank, bootstrap is skipped.
+
+### Dev/service tokens
+
+All `/api/**` endpoints except `POST /api/auth/register` and `POST /api/auth/login` require an HS256 Bearer JWT signed with `JWT_SECRET` (at least 32 bytes, set in `.env` with no default). Only `/actuator/health/**` (and Swagger UI in `dev` only, with an **Authorize** button) are open without a token.
+
+Generate local `SERVICE` tokens for `billing`, `crm`, and `support` (or short-lived `admin`/`user` tokens for curl debugging; default expiry 24h, override with `JWT_TTL_SECONDS`):
 
 ```bash
 set -a; source .env; set +a
@@ -114,17 +133,9 @@ npm run dev
 
 Open `http://localhost:5173`.
 
-### 2. Mint admin and member tokens
+### 2. Sign in or create an account
 
-From the repository root (with `JWT_SECRET` set in `.env`):
-
-```bash
-set -a; source .env; set +a
-node scripts/mint-dev-token.mjs admin   # Admin: full navigation (6 items)
-node scripts/mint-dev-token.mjs user    # Member: Live feed, History, Rule editor (3 items)
-```
-
-Paste either token into the sign-in screen. Tokens are kept in `sessionStorage` for that browser tab only and sent strictly in the `Authorization` header. `SERVICE`-only tokens (`billing`, `crm`, `support`) are rejected on the sign-in screen with `"Use an admin or member token to sign in."`
+Open `http://localhost:5173/register` to create a member (`USER`) account, or sign in at `/login` with the first admin account created via `ADMIN_BOOTSTRAP_*`. Tokens are kept in `sessionStorage` for that browser tab only and sent strictly in the `Authorization` header. Logout clears `sessionStorage` and returns to `/login` (it does not revoke an issued token). Expired sessions return to `/login` with an expiry notice.
 
 ### 3. Send sample events so the Live feed shows data
 
@@ -370,15 +381,21 @@ Each app reads its own env vars (`BILLING_SERVER_PORT`/`BILLING_DB_NAME`/`BILLIN
 (set -a; source .env; set +a; cd sample-apps && ./mvnw -pl support-app spring-boot:run)
 ```
 
-### 4. Demo one event from each
+### 4. Sample app authentication (sessions & CSRF)
+
+Each sample app (`billing`, `crm`, `support`) keeps its own `producer_user` table (`V2__create_producer_user.sql`) and serves register, login, and logout views from `producer-core`'s shared static page. Sessions use `HttpOnly`, `SameSite=Strict` cookies with app-specific names (`ER_BILLING_SESSION`, `ER_CRM_SESSION`, `ER_SUPPORT_SESSION`) so cookies do not collide across `127.0.0.1` ports. State-changing `POST` endpoints require a matching `X-XSRF-TOKEN` header from `GET /api/auth/csrf` (`XSRF-BILLING`, `XSRF-CRM`, `XSRF-SUPPORT`). Every `/api/records` and `/api/outbox` call requires login (`401` when logged out, `403` without CSRF), and blank `actor` defaults to the signed-in user's `displayName`. The background `ProducerOutboxSender` continues authenticating to EventRipple with its `*_SERVICE_TOKEN`.
+
+### 5. Demo one event from each (after signing in via the app UI or with session cookies + CSRF)
 
 ```bash
-curl -sS -X POST http://127.0.0.1:8091/api/records -H "Content-Type: application/json" \
-  -d '{"type":"invoice.created","actor":"Asha","actorId":"u-1","subject":"INV-DEMO-1","data":{"amount":1200.50,"currency":"INR"}}'
-curl -sS -X POST http://127.0.0.1:8092/api/records -H "Content-Type: application/json" \
-  -d '{"type":"deal.won","actor":"Rohan","actorId":"u-2","subject":"DEAL-DEMO-1","data":{"amount":50000,"currency":"USD"}}'
-curl -sS -X POST http://127.0.0.1:8093/api/records -H "Content-Type: application/json" \
-  -d '{"type":"ticket.opened","actor":"Neha","actorId":"u-3","subject":"TKT-DEMO-1","data":{"priority":"high"}}'
+# Example using a cookie jar + CSRF token for billing (repeat on 8092/8093 for crm/support)
+CSRF=$(curl -sS -c /tmp/billing.cookies http://127.0.0.1:8091/api/auth/csrf | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.token);")
+curl -sS -b /tmp/billing.cookies -c /tmp/billing.cookies -X POST http://127.0.0.1:8091/api/auth/register \
+  -H "Content-Type: application/json" -H "X-XSRF-TOKEN: ${CSRF}" \
+  -d '{"email":"demo@example.com","displayName":"Asha","password":"DemoPassword123!"}'
+curl -sS -b /tmp/billing.cookies -X POST http://127.0.0.1:8091/api/records \
+  -H "Content-Type: application/json" -H "X-XSRF-TOKEN: ${CSRF}" \
+  -d '{"type":"invoice.created","subject":"INV-DEMO-1","data":{"amount":1200.50,"currency":"INR"}}'
 ```
 
 ### 5. Test `sample-apps`

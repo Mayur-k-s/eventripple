@@ -152,6 +152,8 @@ erDiagram
 | notification\_delivery | id, event\_id, message, status (PENDING, SENT, FAILED), attempts, next\_attempt\_at, last\_error, sent\_at | UNIQUE event\_id, one post per event; (status, next\_attempt\_at) to claim due rows |
 | feed\_facet | kind, value, label | PK (kind, value); fills filter dropdowns (with optional display label, e.g. actor name) without SELECT DISTINCT over 10 lakh rows |
 | failed\_event *(built — Phase 8, V8)* | id, event\_id (nullable FK → activity\_event.id), source (nullable), external\_id (nullable), payload TEXT, reason VARCHAR(1000), status (FAILED, REPLAYED), failed\_at DATETIME(3), replayed\_at DATETIME(3) NULL | PK id; UNIQUE (event\_id); CHECK (status IN ('FAILED', 'REPLAYED')); INDEX (status, failed\_at); stores DLQ entries for listing and replay, including broken/malformed messages with `event_id = NULL` and raw `payload` text |
+| app\_user *(built — auth-login, V9)* | id, email (`utf8mb4_0900_bin`, unique), display\_name, password\_hash (BCrypt), role (`ADMIN` \| `USER`), created\_at | PK id; UNIQUE `uq_app_user_email`; CHECK role; dashboard user accounts |
+| producer\_user *(built — sample-apps, V2)* | id, email (`utf8mb4_0900_bin`, unique), display\_name, password\_hash (BCrypt), created\_at | PK id; UNIQUE `uq_producer_user_email`; per-app user accounts in each sample schema |
 
 **How `failed_event` relates to `activity_event.status = FAILED` *(built — Phase 8)*.** When a valid `activity_event` exhausts 4 processing attempts or hits the RabbitMQ delivery limit, `activity_event.status` is set to `FAILED` (with sanitized `failure_reason`, no payload) **and** a single `failed_event` row is upserted referencing `event_id` (plus `source`, `external_id`, `reason`). When a broken or unparseable message reaches the DLQ with no matching `activity_event` row, it is stored in `failed_event` with `event_id = NULL` and raw `payload` text (using `TEXT` so malformed input never fails JSON parsing). Replaying a row (`POST /api/failed-events/{id}/replay`, ADMIN only) locks `failed_event` and `activity_event`, resets `status = RECEIVED` / `attempts = 0`, inserts a new `outbox` row, and marks `failed_event.status = REPLAYED` in one transaction (`409` for broken messages or duplicate replay clicks); if a replayed event fails again, its existing row flips back to `FAILED` (`replayed_at = NULL`).
 
@@ -176,10 +178,13 @@ At 10 lakh rows the indexes give the speed, not the partitions. Partitions help 
 
 ## 5. API contracts
 
-- All endpoints need a JWT except /actuator/health. `/actuator/health/readiness` checks only `readinessState` and `db` (not RabbitMQ), while `/actuator/health` still reports RabbitMQ. Every error has one shape: `{ timestamp, status, code, message, fieldErrors[] }`, never a stack trace.
+- All endpoints need a JWT except `POST /api/auth/register`, `POST /api/auth/login`, and `/actuator/health`. `/actuator/health/readiness` checks only `readinessState` and `db` (not RabbitMQ), while `/actuator/health` still reports RabbitMQ. Every error has one shape: `{ timestamp, status, code, message, fieldErrors[] }`, never a stack trace.
 
 | Endpoint | Request | Success | Errors |
 | --- | --- | --- | --- |
+| POST /api/auth/register *(built — auth-login)* | email, displayName, password (8–72 UTF-8 bytes; no `role` field — always creates `USER`) | 201 {accessToken, expiresAt, user} | 400, 409, 429 |
+| POST /api/auth/login *(built — auth-login)* | email, password | 200 {accessToken, expiresAt, user} (identical error for unknown email & wrong password) | 400, 401, 429 |
+| GET /api/auth/me *(built — auth-login)* | none (Bearer JWT) | 200 {id, email, displayName, role} | 401, 404 |
 | POST /api/events | id?, source, type, occurredAt, actor?, actorId?, subject?, data? (64 KB max) | 202 {eventId, status} | 400, 401, 403, 413, 429 |
 | POST /api/events/test | same body | 202 {eventId, status} | 400, 401, 403, 429 |
 | GET /api/events/{id} *(built — ADMIN & USER)* | none | 200 event detail + optional Slack summary (`data`, `failureReason`, Slack `lastError` for `ADMIN` only) | 401, 403, 404 |
@@ -298,14 +303,17 @@ com.eventripple.activityfeed
 
 ## 9. Security
 
-- Spring Security resource server checks signature and expiry. Match the method taught in your System Design Day 1. Otherwise use HS256 with a secret of at least 32 bytes from the environment.
+- Spring Security resource server checks HS256 JWT signature and expiry (`JWT_SECRET` ≥ 32 bytes from env, default TTL **1 hour** / `3600s`).
+- Dashboard auth endpoints (`POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`) store BCrypt hashes in `app_user` (`V9__create_app_user.sql`), enforce **8 to 72 UTF-8 byte** passwords, always assign `USER` on registration, return the same `"Invalid email or password."` error for unknown email and wrong password (with a dummy BCrypt check), and rate-limit repeated failed logins and registrations with `429` + `Retry-After`.
+- **Logout does not revoke an issued JWT.** Signing out clears browser `sessionStorage` only; an already-issued token stays valid until `exp`.
+- The first `ADMIN` user is created optionally from `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_NAME`, and `ADMIN_BOOTSTRAP_PASSWORD` at startup, with **no default password**.
 - A service token’s subject must equal the event’s source, so billing cannot post as another service. The test endpoint is exempt for UI users.
-- A role claim limits template changes to admins. It is a small check; full login and roles stays outside the chosen stretch item.
-- There is no login endpoint, since it would have to be public. A script mints a dev token and the UI has a paste-token screen (sessionStorage).
-- Escape &, < and > for Slack, so event data cannot ping a whole channel. React escapes text in the browser.
+- Role claims enforce `ADMIN`-only access on template mutations, emit test event, failed events, replay, and Slack deliveries.
+- Sample producer apps (`billing`, `crm`, `support`) use Spring Security server sessions with `HttpOnly`, `SameSite=Strict` app-specific cookies (`ER_BILLING_SESSION`, `ER_CRM_SESSION`, `ER_SUPPORT_SESSION`), `CookieCsrfTokenRepository` (`XSRF-BILLING`/`CRM`/`SUPPORT`, header `X-XSRF-TOKEN`), `producer_user` (`V2__create_producer_user.sql`), BCrypt 8–72 byte passwords, rate limiting (`429`), and signed-in `displayName` as default `actor`. Background outbox senders continue using their service JWTs.
+- Escape &, < and > for Slack, so event data cannot ping a whole channel. React escapes text in the browser; sample apps insert server values strictly via `textContent`.
 - Request size limit, rate limit at Nginx, parameterised SQL, secrets only in environment variables or a secrets manager.
 - Reject occurredAt more than 5 minutes in the future, so a wrong clock cannot pin an item to the top.
-- **Swagger UI** shows every API and DTO, but the spec allows only health without a token. Enable it only under the `dev` profile, and tell the panel.
+- **Swagger UI** shows every API and DTO, enabled only under the `dev` profile.
 
 ## 10. UI design
 
@@ -373,7 +381,7 @@ PHONE
 
 **Phone navigation:** single column with a slide-out menu drawer (top bar button, backdrop, and Escape close), and a toggleable Filters panel on History.
 
-**Implemented components (`frontend/src/`):** `AppShell`, `Button`, `FeedRow`, `Icon`, `Input` (`Input`, `Textarea`, `Select`), `StatePanel`, `TokenGatePage`, `LiveFeedPage`, `HistoryPage`, `RuleEditorPage`, `EmitTestEventPage`, `PlaceholderPage` (used for admin-only `/failed` and `/deliveries` until built).
+**Implemented components (`frontend/src/`):** `AppShell`, `AnalyticsStrip`, `Button`, `EventDetailDrawer`, `FeedRow`, `Icon`, `Input` (`Input`, `Textarea`, `Select`), `ShortcutsDialog`, `SourceBadge`, `StatePanel`, `LoginPage`, `RegisterPage`, `LiveFeedPage`, `HistoryPage`, `RuleEditorPage`, `EmitTestEventPage`, `FailedEventsPage`, `SlackDeliveriesPage`.
 
 ### Copy
 
