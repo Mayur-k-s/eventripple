@@ -1,6 +1,10 @@
 server:
   address: ${CRM_SERVER_ADDRESS:127.0.0.1}
   port: ${CRM_SERVER_PORT:8092}
+  servlet:
+    session:
+      cookie:
+        name: ER_CRM_SESSION
 
 spring:
   application:

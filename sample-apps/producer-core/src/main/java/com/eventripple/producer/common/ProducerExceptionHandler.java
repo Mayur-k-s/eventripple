@@ -1,5 +1,7 @@
 package com.eventripple.producer.common;
 
+import com.eventripple.producer.auth.service.ProducerAuthService;
+import com.eventripple.producer.auth.service.ProducerRateLimitService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -33,13 +35,40 @@ public class ProducerExceptionHandler {
         ));
     }
 
+    @ExceptionHandler(ProducerAuthService.DuplicateAccountException.class)
+    public ResponseEntity<ApiError> handleDuplicate(ProducerAuthService.DuplicateAccountException ex) {
+        return build(HttpStatus.CONFLICT, "CONFLICT", ex.getMessage());
+    }
+
+    @ExceptionHandler(ProducerAuthService.InvalidCredentialsException.class)
+    public ResponseEntity<ApiError> handleInvalidCredentials(ProducerAuthService.InvalidCredentialsException ex) {
+        return build(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", ex.getMessage());
+    }
+
+    @ExceptionHandler(ProducerRateLimitService.RateLimitExceededException.class)
+    public ResponseEntity<ApiError> handleRateLimited(ProducerRateLimitService.RateLimitExceededException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", Long.toString(ex.getRetryAfterSeconds()))
+                .body(new ApiError(
+                        Instant.now(clock),
+                        HttpStatus.TOO_MANY_REQUESTS.value(),
+                        "RATE_LIMITED",
+                        ex.getMessage(),
+                        List.of()
+                ));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiError> handleBadRequest(IllegalArgumentException ex) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new ApiError(
+        return build(HttpStatus.BAD_REQUEST, "BAD_REQUEST", String.valueOf(ex.getMessage()));
+    }
+
+    private ResponseEntity<ApiError> build(HttpStatus status, String code, String message) {
+        return ResponseEntity.status(status).body(new ApiError(
                 Instant.now(clock),
-                HttpStatus.BAD_REQUEST.value(),
-                "BAD_REQUEST",
-                String.valueOf(ex.getMessage()),
+                status.value(),
+                code,
+                message,
                 List.of()
         ));
     }

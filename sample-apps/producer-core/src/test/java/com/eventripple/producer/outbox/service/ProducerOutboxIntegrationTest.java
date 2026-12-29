@@ -24,6 +24,9 @@ import org.testcontainers.mysql.MySQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.HttpCookie;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -89,6 +92,9 @@ class ProducerOutboxIntegrationTest {
     private ProducerOutboxRepository outboxRepository;
 
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
+    private CookieManager cookieManager;
+    private HttpClient httpClient;
+    private String csrfToken;
 
     @BeforeAll
     static void startWireMock() {
@@ -104,10 +110,21 @@ class ProducerOutboxIntegrationTest {
     }
 
     @BeforeEach
-    void cleanTables() {
+    void cleanTables() throws Exception {
         wireMock.resetAll();
         jdbcTemplate.update("DELETE FROM producer_outbox");
         jdbcTemplate.update("DELETE FROM business_record");
+
+        cookieManager = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+        httpClient = HttpClient.newBuilder().cookieHandler(cookieManager).build();
+        csrfToken = fetchCsrf();
+        Integer existing = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM producer_user WHERE email = ?", Integer.class, "outbox-test@example.com");
+        if (existing == null || existing == 0) {
+            registerTestUser("outbox-test@example.com", "Asha", "StrongPass123!");
+        } else {
+            loginTestUser("outbox-test@example.com", "StrongPass123!");
+        }
     }
 
     @Test
@@ -362,14 +379,61 @@ class ProducerOutboxIntegrationTest {
         return value == null ? 0 : value;
     }
 
-    private HttpResponse<String> postRecord(String body) throws Exception {
-        try (HttpClient client = HttpClient.newHttpClient()) {
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create("http://localhost:" + port + "/api/records"))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(body))
-                    .build();
-            return client.send(req, HttpResponse.BodyHandlers.ofString());
+    private String fetchCsrf() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/auth/csrf"))
+                .GET()
+                .build();
+        HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+        assertThat(res.statusCode()).isEqualTo(200);
+        return jsonMapper.readTree(res.body()).get("token").asString();
+    }
+
+    private void registerTestUser(String email, String displayName, String password) throws Exception {
+        String body = """
+                { "email": "%s", "displayName": "%s", "password": "%s" }
+                """.formatted(email, displayName, password);
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/auth/register"))
+                .header("Content-Type", "application/json")
+                .header("X-XSRF-TOKEN", csrfToken)
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+        assertThat(res.statusCode()).isEqualTo(201);
+        for (HttpCookie cookie : cookieManager.getCookieStore().getCookies()) {
+            if ("XSRF-BILLING".equals(cookie.getName())) {
+                csrfToken = cookie.getValue();
+            }
         }
+    }
+
+    private void loginTestUser(String email, String password) throws Exception {
+        String body = """
+                { "email": "%s", "password": "%s" }
+                """.formatted(email, password);
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/auth/login"))
+                .header("Content-Type", "application/json")
+                .header("X-XSRF-TOKEN", csrfToken)
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+        assertThat(res.statusCode()).isEqualTo(200);
+        for (HttpCookie cookie : cookieManager.getCookieStore().getCookies()) {
+            if ("XSRF-BILLING".equals(cookie.getName())) {
+                csrfToken = cookie.getValue();
+            }
+        }
+    }
+
+    private HttpResponse<String> postRecord(String body) throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/records"))
+                .header("Content-Type", "application/json")
+                .header("X-XSRF-TOKEN", csrfToken)
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        return httpClient.send(req, HttpResponse.BodyHandlers.ofString());
     }
 }

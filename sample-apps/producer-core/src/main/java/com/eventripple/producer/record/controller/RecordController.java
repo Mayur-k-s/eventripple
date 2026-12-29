@@ -1,5 +1,6 @@
 package com.eventripple.producer.record.controller;
 
+import com.eventripple.producer.auth.service.ProducerAuthService;
 import com.eventripple.producer.record.dto.CreateRecordRequest;
 import com.eventripple.producer.record.dto.RecordCreatedResponse;
 import com.eventripple.producer.record.dto.RecordResponse;
@@ -7,6 +8,7 @@ import com.eventripple.producer.record.service.RecordService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -20,14 +22,31 @@ import java.util.List;
 public class RecordController {
 
     private final RecordService recordService;
+    private final ProducerAuthService authService;
 
-    public RecordController(RecordService recordService) {
+    public RecordController(RecordService recordService, ProducerAuthService authService) {
         this.recordService = recordService;
+        this.authService = authService;
     }
 
     @PostMapping
-    public ResponseEntity<RecordCreatedResponse> create(@Valid @RequestBody CreateRecordRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(recordService.create(request));
+    public ResponseEntity<RecordCreatedResponse> create(
+            @Valid @RequestBody CreateRecordRequest request,
+            Authentication authentication
+    ) {
+        CreateRecordRequest effective = request;
+        if ((request.actor() == null || request.actor().isBlank()) && authentication != null) {
+            String displayName = authService.getByEmail(authentication.getName()).displayName();
+            effective = new CreateRecordRequest(
+                    request.type(),
+                    request.subject(),
+                    displayName,
+                    request.actorId(),
+                    request.occurredAt(),
+                    request.data()
+            );
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(recordService.create(effective));
     }
 
     @GetMapping
