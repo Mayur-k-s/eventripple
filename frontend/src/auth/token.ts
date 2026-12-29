@@ -5,6 +5,8 @@ export type AppRole = "ADMIN" | "USER";
 export interface SessionInfo {
   token: string;
   subject: string;
+  displayName?: string;
+  email?: string;
   roles: string[];
   appRole: AppRole;
   expiresAtMs: number;
@@ -77,12 +79,18 @@ export function parseAndValidateToken(rawToken: string, nowMs = Date.now()): Tok
   }
 
   const subject = typeof payload.sub === "string" && payload.sub.trim() !== "" ? payload.sub.trim() : "user";
+  const displayName =
+    typeof payload.name === "string" && payload.name.trim() !== "" ? payload.name.trim() : undefined;
+  const email =
+    typeof payload.email === "string" && payload.email.trim() !== "" ? payload.email.trim() : undefined;
 
   return {
     ok: true,
     session: {
       token,
       subject,
+      displayName,
+      email,
       roles,
       appRole: isAdmin ? "ADMIN" : "USER",
       expiresAtMs,

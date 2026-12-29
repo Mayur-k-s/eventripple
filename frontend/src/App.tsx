@@ -7,9 +7,10 @@ import { EmitTestEventPage } from "./pages/EmitTestEventPage";
 import { FailedEventsPage } from "./pages/FailedEventsPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { LiveFeedPage } from "./pages/LiveFeedPage";
+import { LoginPage } from "./pages/LoginPage";
+import { RegisterPage } from "./pages/RegisterPage";
 import { RuleEditorPage } from "./pages/RuleEditorPage";
 import { SlackDeliveriesPage } from "./pages/SlackDeliveriesPage";
-import { TokenGatePage } from "./pages/TokenGatePage";
 
 function AdminOnlyRoute({ children }: { children: React.ReactNode }) {
   const { isAdmin } = useAuth();
@@ -24,13 +25,20 @@ export function App() {
   const [connectionState, setConnectionState] = useState<ConnectionState>("connecting");
 
   if (!session) {
-    return <TokenGatePage />;
+    return (
+      <Routes>
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="*" element={<LoginPage />} />
+      </Routes>
+    );
   }
 
   return (
     <AppShell>
       <Routes>
         <Route path="/" element={<Navigate to="/live" replace />} />
+        <Route path="/login" element={<Navigate to="/live" replace />} />
+        <Route path="/register" element={<Navigate to="/live" replace />} />
         <Route
           path="/live"
           element={

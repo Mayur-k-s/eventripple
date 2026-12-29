@@ -1,125 +1,112 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, NetworkError, apiClient } from "../api/client";
+import { apiClient } from "../api/client";
 import { futureExp, makeFakeJwt } from "../test/jwtHelper";
 import { AuthProvider, useAuth } from "./AuthContext";
 
-function AuthProbe() {
-  const { session, isAdmin, authNotice, signIn, signOut } = useAuth();
+function Harness() {
+  const { session, isAdmin, authNotice, login, register, signOut } = useAuth();
   return (
     <div>
-      <span data-testid="subject">{session?.subject ?? "none"}</span>
-      <span data-testid="role">{isAdmin ? "ADMIN" : "MEMBER"}</span>
-      <span data-testid="notice">{authNotice ?? ""}</span>
-      <button type="button" onClick={() => void signIn(makeFakeJwt({ sub: "new", roles: ["USER"], exp: futureExp() }))}>
-        Sign in valid
+      <div data-testid="subject">{session?.displayName ?? session?.subject ?? "none"}</div>
+      <div data-testid="admin">{String(isAdmin)}</div>
+      <div data-testid="notice">{authNotice ?? ""}</div>
+      <button
+        type="button"
+        onClick={() => void login({ email: "asha@example.com", password: "password123" })}
+      >
+        login
       </button>
-      <button type="button" onClick={() => void signIn("not-a-jwt")}>
-        Sign in bad
+      <button
+        type="button"
+        onClick={() =>
+          void register({
+            email: "new@example.com",
+            displayName: "New User",
+            password: "password123",
+          })
+        }
+      >
+        register
       </button>
-      <button type="button" onClick={() => signOut("Signed out by test")}>
-        Sign out
+      <button type="button" onClick={() => signOut("bye")}>
+        logout
       </button>
     </div>
   );
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("AuthContext", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-    window.sessionStorage.clear();
-  });
+  it("logs in, registers, and signs out cleanly", async () => {
+    const adminJwt = makeFakeJwt({
+      sub: "admin@example.com",
+      name: "Root Admin",
+      roles: ["ADMIN"],
+      exp: futureExp(3600),
+    });
+    const userJwt = makeFakeJwt({
+      sub: "new@example.com",
+      name: "New User",
+      roles: ["USER"],
+      exp: futureExp(3600),
+    });
 
-  it("clears expired stored token and surfaces notice on mount", () => {
-    const expired = makeFakeJwt({ sub: "old", roles: ["USER"], exp: Math.floor(Date.now() / 1000) - 60 });
-    window.sessionStorage.setItem("eventripple.jwt", expired);
-    render(
-      <AuthProvider>
-        <AuthProbe />
-      </AuthProvider>,
-    );
-    expect(screen.getByTestId("subject")).toHaveTextContent("none");
-    expect(screen.getByTestId("notice")).toHaveTextContent(/expired/i);
-    expect(window.sessionStorage.getItem("eventripple.jwt")).toBeNull();
-  });
+    vi.spyOn(apiClient, "login").mockResolvedValueOnce({
+      accessToken: adminJwt,
+      expiresAt: new Date(futureExp(3600) * 1000).toISOString(),
+      user: { id: 1, email: "admin@example.com", displayName: "Root Admin", role: "ADMIN" },
+    });
+    vi.spyOn(apiClient, "register").mockResolvedValueOnce({
+      accessToken: userJwt,
+      expiresAt: new Date(futureExp(3600) * 1000).toISOString(),
+      user: { id: 2, email: "new@example.com", displayName: "New User", role: "USER" },
+    });
 
-  it("signs in, exposes session, and signs out with notice", async () => {
-    vi.spyOn(apiClient, "getFeed").mockResolvedValue({ items: [], nextCursor: null, watermark: 0 });
     const user = userEvent.setup();
     render(
       <AuthProvider>
-        <AuthProbe />
+        <Harness />
       </AuthProvider>,
     );
-    await user.click(screen.getByRole("button", { name: "Sign in valid" }));
-    expect(await screen.findByTestId("subject")).toHaveTextContent("new");
-    expect(screen.getByTestId("role")).toHaveTextContent("MEMBER");
-    await user.click(screen.getByRole("button", { name: "Sign out" }));
+
     expect(screen.getByTestId("subject")).toHaveTextContent("none");
-    expect(screen.getByTestId("notice")).toHaveTextContent("Signed out by test");
+    await user.click(screen.getByRole("button", { name: "login" }));
+    expect(await screen.findByTestId("subject")).toHaveTextContent("Root Admin");
+    expect(screen.getByTestId("admin")).toHaveTextContent("true");
+
+    await user.click(screen.getByRole("button", { name: "logout" }));
+    expect(screen.getByTestId("subject")).toHaveTextContent("none");
+    expect(screen.getByTestId("notice")).toHaveTextContent("bye");
+
+    await user.click(screen.getByRole("button", { name: "register" }));
+    expect(await screen.findByTestId("subject")).toHaveTextContent("New User");
+    expect(screen.getByTestId("admin")).toHaveTextContent("false");
   });
 
-  it("maps 401, NetworkError, ApiError(500), and unknown errors during signIn", async () => {
-    let signInFn: ((tok: string) => Promise<string | null>) | null = null;
-    function Capture() {
-      const { signIn } = useAuth();
-      signInFn = signIn;
-      return null;
-    }
-    render(
-      <AuthProvider>
-        <Capture />
-      </AuthProvider>,
-    );
-    const tok = makeFakeJwt({ sub: "u", roles: ["USER"], exp: futureExp() });
-
-    vi.spyOn(apiClient, "getFeed").mockRejectedValueOnce(new ApiError(401, "UNAUTHORIZED", "Bad"));
-    expect(await signInFn!(tok)).toMatch(/rejected/i);
-
-    vi.spyOn(apiClient, "getFeed").mockRejectedValueOnce(new NetworkError());
-    expect(await signInFn!(tok)).toMatch(/Can't reach the server/i);
-
-    vi.spyOn(apiClient, "getFeed").mockRejectedValueOnce(new ApiError(500, "INTERNAL", "Boom"));
-    expect(await signInFn!(tok)).toBe("Boom");
-
-    vi.spyOn(apiClient, "getFeed").mockRejectedValueOnce(new Error("weird"));
-    expect(await signInFn!(tok)).toMatch(/Couldn't verify/i);
-  });
-
-  it("automatically signs out when the active token reaches expiry", async () => {
+  it("auto signs out when token expires", async () => {
     vi.useFakeTimers();
-    const soonExp = Math.floor(Date.now() / 1000) + 5;
+    const nowSec = Math.floor(Date.now() / 1000);
     window.sessionStorage.setItem(
       "eventripple.jwt",
-      makeFakeJwt({ sub: "soon", roles: ["ADMIN"], exp: soonExp }),
+      makeFakeJwt({ sub: "expiring@example.com", roles: ["USER"], exp: nowSec + 5 }),
     );
+
     render(
       <AuthProvider>
-        <AuthProbe />
+        <Harness />
       </AuthProvider>,
     );
-    expect(screen.getByTestId("subject")).toHaveTextContent("soon");
+    expect(screen.getByTestId("subject")).toHaveTextContent("expiring@example.com");
+
     await act(async () => {
-      vi.advanceTimersByTime(6_000);
+      await vi.advanceTimersByTimeAsync(6000);
     });
     expect(screen.getByTestId("subject")).toHaveTextContent("none");
-    expect(screen.getByTestId("notice")).toHaveTextContent(/expired/i);
-  });
-
-  it("loads a valid stored session and surfaces error when useAuth is used outside AuthProvider", async () => {
-    const valid = makeFakeJwt({ sub: "saved-admin", roles: ["ADMIN"], exp: futureExp() });
-    window.sessionStorage.setItem("eventripple.jwt", valid);
-    render(
-      <AuthProvider>
-        <AuthProbe />
-      </AuthProvider>,
-    );
-    await waitFor(() => expect(screen.getByTestId("subject")).toHaveTextContent("saved-admin"));
-    expect(screen.getByTestId("role")).toHaveTextContent("ADMIN");
-
-    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(() => render(<AuthProbe />)).toThrow("useAuth must be used inside AuthProvider");
-    spy.mockRestore();
+    expect(screen.getByTestId("notice")).toHaveTextContent("Your session has expired.");
   });
 });

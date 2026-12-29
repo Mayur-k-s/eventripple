@@ -184,7 +184,7 @@ describe("EmitTestEventPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Only admins can send test events.");
 
     await user.click(screen.getByRole("button", { name: "Send event" }));
-    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("resets form on New event, handles invalid JSON syntax, and accepts blank optional fields", async () => {

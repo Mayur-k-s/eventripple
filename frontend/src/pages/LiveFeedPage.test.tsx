@@ -295,7 +295,7 @@ describe("LiveFeedPage", () => {
     );
 
     renderApp();
-    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(window.sessionStorage.getItem("eventripple.jwt")).toBeNull();
   });
 
@@ -370,7 +370,7 @@ describe("LiveFeedPage", () => {
     );
 
     renderApp();
-    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("signs out on 401 during Load older", async () => {
@@ -391,7 +391,7 @@ describe("LiveFeedPage", () => {
     renderApp();
     await screen.findByText("Payment #60 received from Acme");
     await user.click(screen.getByRole("button", { name: "Load older" }));
-    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("signs out on 401 during reconnect catch-up", async () => {
@@ -424,7 +424,7 @@ describe("LiveFeedPage", () => {
     await screen.findAllByText("Live");
     act(() => { firstReject?.(new NetworkError("drop")); });
     await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
-    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("deduplicates duplicate SSE and Load older items, handles Retry on error, and updates day on visibilitychange", async () => {

@@ -222,3 +222,27 @@ export interface FeedAnalyticsResponse {
   buckets: FeedAnalyticsBucket[];
   total: number;
 }
+
+export interface AuthUserResponse {
+  id: number;
+  email: string;
+  displayName: string;
+  role: "ADMIN" | "USER";
+}
+
+export interface AuthResponse {
+  accessToken: string;
+  expiresAt: string;
+  user: AuthUserResponse;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface RegisterRequest {
+  email: string;
+  displayName: string;
+  password: string;
+}

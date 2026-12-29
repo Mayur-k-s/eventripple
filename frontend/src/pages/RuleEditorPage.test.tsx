@@ -365,7 +365,7 @@ describe("RuleEditorPage", () => {
     // 401 on delete signs out
     await user.click(screen.getByRole("button", { name: "Delete rule" }));
     await user.click(screen.getByRole("button", { name: "Confirm delete" }));
-    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("handles sample JSON syntax error, network save error, and 401 on initial list", async () => {
@@ -399,7 +399,7 @@ describe("RuleEditorPage", () => {
       new ApiError(401, "UNAUTHORIZED", "Expired"),
     );
     renderWithDataRouter("/rules");
-    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("handles invalid beforeunload guard, Reset/New rule switch, and save 401", async () => {
@@ -437,7 +437,7 @@ describe("RuleEditorPage", () => {
 
     await user.click(screen.getByLabelText("Notable event"));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("handles conflict reload failure and 401, and selects next rule after deleting one of multiple", async () => {
@@ -474,7 +474,7 @@ describe("RuleEditorPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/Couldn't reload/i);
 
     await user.click(screen.getByRole("button", { name: "Reload rule" }));
-    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("maps 409 non-conflict error and shows sample field errors from preview", async () => {
