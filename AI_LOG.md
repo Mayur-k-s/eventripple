@@ -757,6 +757,24 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Phase 7: Full A-Z E2E Verification & Test Report (29 Dec 2026)
+
+- **Goal & what was asked:** Create `sample_billing_e2e`, `sample_crm_e2e`, `sample_support_e2e` databases with scoped grants, run full Playwright A-Z checks across all dashboard pages and all 3 sample apps against isolated `_e2e` DBs (mock Slack, runtime tokens), capture `360px` & `1440px` screenshots, run 3 consecutive full suites (`retries: 0`), run live aggregator-outage recovery test, restore dev servers, and write `docs/test-report.md`.
+- **What was built / fixed:**
+  - `frontend/e2e/full-az.spec.ts` (ports/health, noise tracker for `console.error`/`pageerror`/unexpected HTTP errors, token gate negative checks, member restrictions, admin screens, rule create/delete, emit test event, mocked `500`, all 3 sample apps both buttons, exact `COUNT(*) = 1` & `notable` checks, `360px`/`1440px` screenshots & overflow checks).
+  - Fixed real UI bug in `sample-apps/producer-core/src/main/resources/static/styles.css`: added `[hidden] { display: none !important; }` so Support hides Amount/Currency fields. Rebuilt `sample-apps` (`5/5` modules `BUILD SUCCESS`, `27.005 s`).
+  - Fixed E2E readiness polls (`history-filters.spec.ts`, `shortcuts.spec.ts`, `event-detail.spec.ts`) to filter by `source`/`type` so reruns survive >100 rows in `eventripple_e2e`.
+  - Fixed E2E selectors (`failed-events.spec.ts`, `slack-deliveries.spec.ts`, `full-az.spec.ts`) and disabled screenshot animations to avoid mid-transition drawer artifacts.
+  - Added `docs/test-report.md`.
+- **How it was verified (real outputs):**
+  - 3 consecutive Playwright E2E runs (`retries: 0`): Run 1 `10 passed (39.1s)`, Run 2 `10 passed (34.6s)`, Run 3 `10 passed (37.1s)`.
+  - Outage recovery (`:8081` stopped): billing/crm/support returned `PENDING` (`attempts=2`, `feed_rows_during_outage=0`); after restart all 3 reached `SENT` (`attempts=7`) with `COUNT(*) = 1` each in `eventripple_e2e.feed_item`.
+  - Visual screenshot checks: `live-feed-1440`, `sample-billing-1440`, `sample-crm-360`, `sample-support-1440`, `slack-deliveries-1440`, `failed-events-1440`, `failed-events-360` all clean.
+  - Restored dev backend (`:8081`) and dev sample apps (`:8091`–`:8093`) against dev databases; RabbitMQ queues `0` messages before swap back.
+- **Still pending:** Push/merge to remote (not done per instruction), real Slack webhook URL test, optional AWS deployment.
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).

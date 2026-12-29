@@ -63,9 +63,6 @@ test("failed events: member is denied; admin views reason/attempts and replays o
   await expect(page.locator("#access-token-input")).toBeVisible();
   await page.locator("#access-token-input").fill(adminTok);
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Live feed" })).toBeVisible();
-
-  await page.getByRole("link", { name: "Failed events" }).click();
   await expect(page.getByRole("heading", { name: "Failed events" })).toBeVisible();
 
   const row = page.locator("article", { hasText: externalId });

@@ -97,24 +97,28 @@ test("history filters: each filter and combination show matching rows and exclud
   // Poll until all 4 events and their facets are committed before opening History.
   await expect
     .poll(async () => {
-      const [feedRes, facetRes] = await Promise.all([
-        request.get(`${BACKEND_URL}/api/feed?limit=100`, {
+      const [feedARes, feedBRes, facetRes] = await Promise.all([
+        request.get(`${BACKEND_URL}/api/feed?source=${encodeURIComponent(srcA)}&limit=10`, {
+          headers: { Authorization: `Bearer ${viewerTok}` },
+        }),
+        request.get(`${BACKEND_URL}/api/feed?source=${encodeURIComponent(srcB)}&limit=10`, {
           headers: { Authorization: `Bearer ${viewerTok}` },
         }),
         request.get(`${BACKEND_URL}/api/feed/facets`, {
           headers: { Authorization: `Bearer ${viewerTok}` },
         }),
       ]);
-      if (!feedRes.ok() || !facetRes.ok()) {
+      if (!feedARes.ok() || !feedBRes.ok() || !facetRes.ok()) {
         return false;
       }
-      const feed = (await feedRes.json()) as { items: Array<{ subject: string }> };
+      const feedA = (await feedARes.json()) as { items: Array<{ subject: string }> };
+      const feedB = (await feedBRes.json()) as { items: Array<{ subject: string }> };
       const facets = (await facetRes.json()) as {
         sources: string[];
         types: string[];
         actors: Array<{ kind: string; value: string }>;
       };
-      const subjects = new Set(feed.items.map((item) => item.subject));
+      const subjects = new Set([...feedA.items, ...feedB.items].map((item) => item.subject));
       const allSubjectsReady = [e1Subject, e2Subject, e3Subject, e4Subject].every((s) =>
         subjects.has(s),
       );

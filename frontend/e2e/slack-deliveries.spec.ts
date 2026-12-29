@@ -61,13 +61,10 @@ test("slack deliveries: member denied; admin sees notable delivery and filters b
     })
     .toBe("SENT");
 
-  // Sign in as admin and open /deliveries.
+  // Sign in as admin and land directly on /deliveries.
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.locator("#access-token-input").fill(adminTok);
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Live feed" })).toBeVisible();
-
-  await page.getByRole("link", { name: "Slack deliveries" }).click();
   await expect(page.getByRole("heading", { name: "Slack deliveries" })).toBeVisible();
 
   const row = page.locator("article", { hasText: `Slack check for ${subject}` });

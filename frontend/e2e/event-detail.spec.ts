@@ -4,8 +4,6 @@ import {
   adminToken,
   createTemplate,
   createUniqueRunId,
-  localDateString,
-  localDayTimeIso,
   sendTestEvent,
   signInThroughUi,
   userToken,
@@ -33,7 +31,7 @@ test("event detail drawer: member sees status only; admin sees raw data and Slac
     id: `evt-detail-${runId}`,
     source: "billing",
     type: eventType,
-    occurredAt: localDayTimeIso(localDateString(0), 12, 0),
+    occurredAt: new Date().toISOString(),
     actor: "Asha",
     subject,
     data: { note: secretValue, amount: 4500 },
@@ -41,9 +39,12 @@ test("event detail drawer: member sees status only; admin sees raw data and Slac
 
   await expect
     .poll(async () => {
-      const res = await request.get(`${BACKEND_URL}/api/feed?limit=50`, {
-        headers: { Authorization: `Bearer ${viewerTok}` },
-      });
+      const res = await request.get(
+        `${BACKEND_URL}/api/feed?type=${encodeURIComponent(eventType)}&limit=10`,
+        {
+          headers: { Authorization: `Bearer ${viewerTok}` },
+        },
+      );
       if (!res.ok()) return false;
       const body = (await res.json()) as { items: Array<{ eventId: number }> };
       return body.items.some((i) => i.eventId === accepted.eventId);

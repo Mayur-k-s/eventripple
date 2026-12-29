@@ -3,8 +3,6 @@ import {
   BACKEND_URL,
   adminToken,
   createUniqueRunId,
-  localDateString,
-  localDayTimeIso,
   sendTestEvent,
   signInThroughUi,
   userToken,
@@ -20,11 +18,12 @@ test("keyboard shortcuts: j/k select rows, Enter opens drawer, ? toggles help, /
   const s1 = `E2E-KEY-1-${runId}`;
   const s2 = `E2E-KEY-2-${runId}`;
 
+  const nowMs = Date.now();
   await sendTestEvent(request, adminTok, {
     id: `evt-key1-${runId}`,
     source: "billing",
     type: `e2e.key_${runId}`,
-    occurredAt: localDayTimeIso(localDateString(0), 12, 0),
+    occurredAt: new Date(nowMs - 2000).toISOString(),
     actor: "Asha",
     subject: s1,
   });
@@ -32,16 +31,19 @@ test("keyboard shortcuts: j/k select rows, Enter opens drawer, ? toggles help, /
     id: `evt-key2-${runId}`,
     source: "crm",
     type: `e2e.key_${runId}`,
-    occurredAt: localDayTimeIso(localDateString(0), 12, 1),
+    occurredAt: new Date(nowMs - 1000).toISOString(),
     actor: "Rohan",
     subject: s2,
   });
 
   await expect
     .poll(async () => {
-      const res = await request.get(`${BACKEND_URL}/api/feed?limit=50`, {
-        headers: { Authorization: `Bearer ${viewerTok}` },
-      });
+      const res = await request.get(
+        `${BACKEND_URL}/api/feed?type=${encodeURIComponent(`e2e.key_${runId}`)}&limit=10`,
+        {
+          headers: { Authorization: `Bearer ${viewerTok}` },
+        },
+      );
       if (!res.ok()) return false;
       const body = (await res.json()) as { items: Array<{ subject: string }> };
       const subjects = new Set(body.items.map((i) => i.subject));
