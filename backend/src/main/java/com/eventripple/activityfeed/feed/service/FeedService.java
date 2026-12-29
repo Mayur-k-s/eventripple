@@ -1,5 +1,7 @@
 package com.eventripple.activityfeed.feed.service;
 
+import com.eventripple.activityfeed.feed.dto.FeedAnalyticsBucket;
+import com.eventripple.activityfeed.feed.dto.FeedAnalyticsResponse;
 import com.eventripple.activityfeed.feed.dto.FeedCursor;
 import com.eventripple.activityfeed.feed.dto.FeedFilter;
 import com.eventripple.activityfeed.feed.dto.FeedFacetsResponse;
@@ -20,6 +22,7 @@ import java.util.List;
 public class FeedService {
 
     private static final int MAX_LIMIT = 100;
+    private static final int MAX_ANALYTICS_HOURS = 168;
     private static final Duration WATERMARK_LAG = Duration.ofSeconds(5);
 
     private final FeedQueryRepository repository;
@@ -87,6 +90,18 @@ public class FeedService {
     @Transactional(readOnly = true)
     public FeedFacetsResponse getFacets() {
         return repository.findFacets();
+    }
+
+    @Transactional(readOnly = true)
+    public FeedAnalyticsResponse getAnalytics(int hours) {
+        if (hours < 1 || hours > MAX_ANALYTICS_HOURS) {
+            throw new IllegalArgumentException("hours must be between 1 and " + MAX_ANALYTICS_HOURS);
+        }
+        Instant to = Instant.now(clock).truncatedTo(ChronoUnit.HOURS).plus(Duration.ofHours(1));
+        Instant from = to.minus(Duration.ofHours(hours));
+        List<FeedAnalyticsBucket> buckets = repository.findHourlyAnalytics(from, to);
+        long total = buckets.stream().mapToLong(FeedAnalyticsBucket::count).sum();
+        return new FeedAnalyticsResponse(hours, from, to, buckets, total);
     }
 
     private Instant safeCutoff() {

@@ -208,3 +208,17 @@ export interface EventDetailResponse {
   data: Record<string, unknown> | null;
   notification: EventNotificationSummary | null;
 }
+
+export interface FeedAnalyticsBucket {
+  hour: string;
+  source: string;
+  count: number;
+}
+
+export interface FeedAnalyticsResponse {
+  hours: number;
+  from: string;
+  to: string;
+  buckets: FeedAnalyticsBucket[];
+  total: number;
+}

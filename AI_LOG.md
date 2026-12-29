@@ -741,6 +741,22 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Phase 6: Hourly Feed Analytics Strip (Option B, No Migration) (29 Dec 2026)
+
+- **Goal & what was asked:** Add `GET /api/feed/analytics?hours=24` (`1..168` hours, authenticated `ADMIN`/`USER`) querying `feed_item` directly without any migration or rollup table, measure query time read-only on the `1M+`-row dev DB, update `docs/design.md`, and add a flat non-blocking hourly `AnalyticsStrip` on `LiveFeedPage`.
+- **What was built:**
+  - Backend: `FeedAnalyticsBucket.java`, `FeedAnalyticsResponse.java`, `FeedQueryRepository.java` (`findHourlyAnalytics`), `FeedService.java` (`getAnalytics`), `FeedController.java` (`GET /api/feed/analytics`), `FeedServiceAnalyticsTest.java`, `FeedAnalyticsIntegrationTest.java`.
+  - Frontend: `frontend/src/api/{types.ts,client.ts,client.test.ts}` (`getFeedAnalytics`), `frontend/src/components/AnalyticsStrip.{tsx,module.css,test.tsx}`, wired into `LiveFeedPage.tsx` and `LiveFeedPage.test.tsx`, plus `frontend/e2e/analytics.spec.ts`.
+  - Docs: updated `docs/design.md` with API contract and real `EXPLAIN ANALYZE` timings.
+- **How it was verified (real outputs):**
+  - Read-only `EXPLAIN ANALYZE` on `eventripple.feed_item` (`1,000,037` rows): trailing 24h (`18` rows → `6` buckets) `0.109 ms`; dense 24h (`2026-12-24`–`2026-12-25`, `10,991` rows → `72` buckets) `78.6 ms`; dense 7d (`2026-12-18`–`2026-12-25`, `77,291` rows → `504` buckets) `469 ms`.
+  - Backend `clean verify org.pitest:pitest-maven:mutationCoverage`: `157/157` tests passed; JaCoCo line `97.66%` (`2132/2183`), branch `90.74%` (`686/756`); PIT `89%` (`202/227`).
+  - Frontend `npm run typecheck && npm run test:coverage && npm run build`: `25/25` test files, `140/140` tests passed; Stmts `95.29%`, Branches `90.07%`, Funcs `96.54%`, Lines `95.51%`; `vite build` succeeded.
+- **Problems and fixes:** Noted non-fatal `act(...)` warning on `AnalyticsStrip` in the first `LiveFeedPage` loading test (does not fail tests).
+- **Still pending:** Phase 7 (full A–Z E2E across isolated `_e2e` DBs, 3 consecutive runs, screenshots at `360px` & `1440px`, restore dev servers, `docs/test-report.md`).
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).

@@ -5,6 +5,7 @@ import { ApiError, apiClient } from "../api/client";
 import type { FeedItemResponse } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import type { ConnectionState } from "../components/AppShell";
+import { AnalyticsStrip } from "../components/AnalyticsStrip";
 import { Button } from "../components/Button";
 import { EventDetailDrawer } from "../components/EventDetailDrawer";
 import { FeedRow } from "../components/FeedRow";
@@ -405,6 +406,8 @@ export function LiveFeedPage({
           ) : null}
         </div>
       </header>
+
+      <AnalyticsStrip />
 
       {connectionState === "disconnected" && loadState === "ready" ? (
         <div className={styles.disconnectedBanner} role="alert">

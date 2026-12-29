@@ -6,6 +6,7 @@ import type {
   EventRequest,
   FailedEventResponse,
   FailedEventStatus,
+  FeedAnalyticsResponse,
   FeedFacetsResponse,
   FeedFilterParams,
   FeedItemResponse,
@@ -175,6 +176,17 @@ export const apiClient = {
 
   getFacets(token: string, signal?: AbortSignal): Promise<FeedFacetsResponse> {
     return requestJson<FeedFacetsResponse>(token, "/api/feed/facets", { signal });
+  },
+
+  getFeedAnalytics(
+    token: string,
+    hours = 24,
+    signal?: AbortSignal,
+  ): Promise<FeedAnalyticsResponse> {
+    return requestJson<FeedAnalyticsResponse>(token, "/api/feed/analytics", {
+      params: { hours },
+      signal,
+    });
   },
 
   listTemplates(

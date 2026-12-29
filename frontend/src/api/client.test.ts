@@ -231,5 +231,12 @@ describe("apiClient", () => {
     const detail = await apiClient.getEventDetail("tok", 9);
     expect(String(spy.mock.calls[0][0])).toBe("/api/events/9");
     expect(detail.id).toBe(9);
+
+    spy.mockClear();
+    spy.mockResolvedValueOnce(
+      mockJsonResponse({ hours: 24, from: "a", to: "b", buckets: [], total: 0 }),
+    );
+    await apiClient.getFeedAnalytics("tok");
+    expect(String(spy.mock.calls[0][0])).toBe("/api/feed/analytics?hours=24");
   });
 });

@@ -1,6 +1,6 @@
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, NetworkError, apiClient, type FeedStreamCallbacks } from "../api/client";
 import type { FeedItemResponse } from "../api/types";
 import { futureExp, makeFakeJwt } from "../test/jwtHelper";
@@ -31,6 +31,16 @@ function seedAdminToken() {
 function renderApp() {
   return renderWithDataRouter("/live");
 }
+
+beforeEach(() => {
+  vi.spyOn(apiClient, "getFeedAnalytics").mockResolvedValue({
+    hours: 24,
+    from: "2026-12-27T11:00:00.000Z",
+    to: "2026-12-28T11:00:00.000Z",
+    buckets: [],
+    total: 0,
+  });
+});
 
 afterEach(() => {
   vi.useRealTimers();
