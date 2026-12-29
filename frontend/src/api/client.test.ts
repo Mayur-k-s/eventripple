@@ -215,5 +215,15 @@ describe("apiClient", () => {
     expect(String(spy.mock.calls[0][0])).toBe("/api/failed-events/5/replay");
     expect(spy.mock.calls[0][1]?.method).toBe("POST");
     expect(replayed.status).toBe("REPLAYED");
+
+    spy.mockClear();
+    spy.mockResolvedValueOnce(mockJsonResponse({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
+    await apiClient.listNotifications("tok", { status: "SENT", page: 1, size: 10 });
+    expect(String(spy.mock.calls[0][0])).toBe("/api/notifications?status=SENT&page=1&size=10");
+
+    spy.mockClear();
+    spy.mockResolvedValueOnce(mockJsonResponse({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
+    await apiClient.listNotifications("tok");
+    expect(String(spy.mock.calls[0][0])).toBe("/api/notifications?page=0&size=20");
   });
 });

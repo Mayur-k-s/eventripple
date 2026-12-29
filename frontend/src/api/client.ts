@@ -14,6 +14,8 @@ import type {
   FeedTemplateUpdateRequest,
   FeedUpdatesParams,
   FeedUpdatesResponse,
+  NotificationResponse,
+  NotificationStatus,
   PageResponse,
   ReplayFailedEventResponse,
   TemplateDraftPreviewRequest,
@@ -264,6 +266,21 @@ export const apiClient = {
   ): Promise<ReplayFailedEventResponse> {
     return requestJson<ReplayFailedEventResponse>(token, `/api/failed-events/${id}/replay`, {
       method: "POST",
+    });
+  },
+
+  listNotifications(
+    token: string,
+    params: { status?: NotificationStatus; page?: number; size?: number } = {},
+    signal?: AbortSignal,
+  ): Promise<PageResponse<NotificationResponse>> {
+    return requestJson<PageResponse<NotificationResponse>>(token, "/api/notifications", {
+      params: {
+        status: params.status,
+        page: params.page ?? 0,
+        size: params.size ?? 20,
+      },
+      signal,
     });
   },
 

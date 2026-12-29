@@ -168,3 +168,18 @@ export interface ReplayFailedEventResponse {
   eventId: number;
   status: FailedEventStatus;
 }
+
+export type NotificationStatus = "PENDING" | "SENT" | "FAILED";
+
+export interface NotificationResponse {
+  id: number;
+  eventId: number;
+  eventSource: string;
+  eventType: string;
+  message: string;
+  status: NotificationStatus;
+  attempts: number;
+  nextAttemptAt: string;
+  lastError: string | null;
+  sentAt: string | null;
+}

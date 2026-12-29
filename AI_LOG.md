@@ -686,6 +686,19 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Phase 2: Slack Deliveries Screen (29 Dec 2026)
+
+- **Goal & what was asked:** Build the admin-only Slack deliveries screen (`/deliveries`) using the existing `GET /api/notifications?status=&page=&size=` endpoint, showing status (icon + text), attempts, `lastError`, time (`sentAt` / `nextAttemptAt`), status filter (`PENDING`, `SENT`, `FAILED`), pagination, and loading/empty/error/`401`/`403` states. Check idempotency of Slack sends (`NotificationSender` uses `FOR UPDATE SKIP LOCKED` on `status = 'PENDING'` and `notification_delivery` has `UNIQUE (event_id)`; noted `markSent` improvement to guard `AND status = 'PENDING'` to be bundled in Phase 4 backend edit).
+- **What was built:**
+  - Frontend: `frontend/src/api/{types.ts,client.ts,client.test.ts}` (`NotificationStatus`, `NotificationResponse`, `listNotifications`), `frontend/src/pages/SlackDeliveriesPage.{tsx,module.css,test.tsx}`, `frontend/src/App.tsx` (wired `/deliveries` inside `<AdminOnlyRoute>`), `frontend/e2e/slack-deliveries.spec.ts`.
+  - Backend: no changes needed.
+- **How it was verified (real outputs):**
+  - Frontend `npm run typecheck && npm run test:coverage && npm run build`: `19/19` test files, `125/125` tests passed; Stmts `95.03%`, Branches `90.05%`, Funcs `96.15%`, Lines `95.27%`; `vite build` succeeded.
+- **Problems and fixes:** None.
+- **Still pending:** Playwright execution of `slack-deliveries.spec.ts` (Phase 7), Phases 3–7.
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).
