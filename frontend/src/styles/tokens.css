@@ -27,6 +27,27 @@
   --color-error-bg: #fdf2f2;
   --color-error-border: #e5b8bc;
 
+  /* Source semantic roles (WCAG AA on tint and white; always paired with icon + text) */
+  --color-source-billing-text: #14532d;
+  --color-source-billing-accent: #15803d;
+  --color-source-billing-bg: #ecfdf5;
+  --color-source-billing-border: #a7f3d0;
+
+  --color-source-crm-text: #4c1d95;
+  --color-source-crm-accent: #6d28d9;
+  --color-source-crm-bg: #f5f3ff;
+  --color-source-crm-border: #ddd6fe;
+
+  --color-source-support-text: #78350f;
+  --color-source-support-accent: #b45309;
+  --color-source-support-bg: #fffbeb;
+  --color-source-support-border: #fde68a;
+
+  --color-source-neutral-text: #334155;
+  --color-source-neutral-accent: #64748b;
+  --color-source-neutral-bg: #f1f5f9;
+  --color-source-neutral-border: #cbd5e1;
+
   --color-disabled-bg: #eef0f4;
   --color-disabled-text: #525c6e;
 
@@ -65,5 +86,5 @@
   --touch-target: 44px;
   --content-max-width: 1040px;
   --col-time: 56px;
-  --col-source: 112px;
+  --col-source: 140px;
 }

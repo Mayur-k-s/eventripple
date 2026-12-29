@@ -16,6 +16,13 @@
   --color-error-border: #e5b8bc;
   --color-disabled-bg: #eef0f4;
 
+  /* Source semantic accent tokens (matching EventRipple dashboard) */
+  --source-accent: #0d2c6e;
+  --source-accent-hover: #0a2359;
+  --source-text: #334155;
+  --source-bg: #f1f5f9;
+  --source-border: #cbd5e1;
+
   --font-heading: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-body: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 
@@ -63,9 +70,67 @@ h2 {
   color: var(--color-text);
 }
 
+body[data-source="billing"] {
+  --source-accent: #15803d;
+  --source-accent-hover: #166534;
+  --source-text: #14532d;
+  --source-bg: #ecfdf5;
+  --source-border: #a7f3d0;
+}
+
+body[data-source="crm"] {
+  --source-accent: #6d28d9;
+  --source-accent-hover: #5b21b6;
+  --source-text: #4c1d95;
+  --source-bg: #f5f3ff;
+  --source-border: #ddd6fe;
+}
+
+body[data-source="support"] {
+  --source-accent: #b45309;
+  --source-accent-hover: #92400e;
+  --source-text: #78350f;
+  --source-bg: #fffbeb;
+  --source-border: #fde68a;
+}
+
 .stripe {
   height: 4px;
-  background-color: var(--color-navy);
+  background-color: var(--source-accent);
+}
+
+.header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.source-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border: 1px solid var(--source-border);
+  border-radius: 2px;
+  background-color: var(--source-bg);
+  color: var(--source-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.row-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--source-text);
+  flex-shrink: 0;
+}
+
+.row-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .page {
@@ -164,12 +229,12 @@ h2 {
 }
 
 .button-primary {
-  background-color: var(--color-navy);
+  background-color: var(--source-accent);
   color: #ffffff;
 }
 
 .button-primary:hover:not(:disabled) {
-  background-color: var(--color-navy-hover);
+  background-color: var(--source-accent-hover);
 }
 
 .button-secondary {

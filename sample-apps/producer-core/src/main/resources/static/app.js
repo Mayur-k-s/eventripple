@@ -53,6 +53,42 @@
   var emptyStateEl = document.getElementById("empty-state");
   var eventsListEl = document.getElementById("events-list");
 
+  var SVG_NS = "http://www.w3.org/2000/svg";
+
+  // Simple stroke icon path data (mirrors Lucide 24x24 shapes using SVG DOM nodes only).
+  var ICON_PATHS = {
+    billing: ["M3 7h18v10H3z", "M3 10h18"],
+    crm: ["M4 7h16v12H4z", "M9 7V5h6v2"],
+    support: ["M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z", "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"],
+    "invoice.created": ["M6 3h9l4 4v14H6z", "M9 13h6", "M9 17h4"],
+    "payment.received": ["M12 2v20", "M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"],
+    "customer.added": ["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M19 8v6", "M16 11h6"],
+    "deal.won": ["M6 9H4a2 2 0 0 1 0-4h2", "M18 9h2a2 2 0 0 0 0-4h-2", "M6 4h12v6a6 6 0 0 1-12 0z", "M12 16v4", "M8 20h8"],
+    "ticket.opened": ["M3 9a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z"],
+    "ticket.closed": ["M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z", "M8 12l3 3 5-6"],
+    fallback: ["M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z", "M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"],
+  };
+
+  function createIcon(name, size) {
+    var paths = ICON_PATHS[name] || ICON_PATHS.fallback;
+    var svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("width", String(size || 15));
+    svg.setAttribute("height", String(size || 15));
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.75");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    paths.forEach(function (d) {
+      var path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", d);
+      svg.appendChild(path);
+    });
+    return svg;
+  }
+
   var activeConfig = null;
   var buttons = [];
   var isSubmitting = false;
@@ -144,10 +180,17 @@
       var main = document.createElement("div");
       main.className = "row-main";
 
+      var titleWrap = document.createElement("div");
+      titleWrap.className = "row-title-wrap";
+      var iconWrap = document.createElement("span");
+      iconWrap.className = "row-icon";
+      iconWrap.appendChild(createIcon(record.type, 15));
       var title = document.createElement("span");
       title.className = "row-title";
       title.textContent = record.type + " " + record.subject;
-      main.appendChild(title);
+      titleWrap.appendChild(iconWrap);
+      titleWrap.appendChild(title);
+      main.appendChild(titleWrap);
 
       var metaParts = [formatTime(record.createdAt)];
       if (record.actor) {
@@ -255,9 +298,26 @@
     }
 
     activeConfig = config;
+    document.body.setAttribute("data-source", key);
     var displayName = info.displayName || key;
     document.title = displayName + " - EventRipple";
     titleEl.textContent = displayName;
+
+    var headerEl = titleEl.parentElement;
+    if (headerEl && !document.getElementById("source-badge")) {
+      var badge = document.createElement("span");
+      badge.id = "source-badge";
+      badge.className = "source-badge";
+      badge.appendChild(createIcon(key, 14));
+      var badgeLabel = document.createElement("span");
+      badgeLabel.textContent = key;
+      badge.appendChild(badgeLabel);
+      var row = document.createElement("div");
+      row.className = "header-row";
+      headerEl.insertBefore(row, titleEl);
+      row.appendChild(titleEl);
+      row.appendChild(badge);
+    }
 
     subjectLabelEl.textContent = config.subjectLabel;
     subjectInputEl.placeholder = config.subjectPlaceholder;

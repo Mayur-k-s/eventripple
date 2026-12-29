@@ -2,6 +2,7 @@ import type { FeedItemResponse } from "../api/types";
 import { getFeedRowDetails } from "../lib/feedDetails";
 import { formatShortTime } from "../lib/format";
 import { FeedItemIcon } from "./Icon";
+import { SourceBadge } from "./SourceBadge";
 import styles from "./FeedRow.module.css";
 
 export interface FeedRowProps {
@@ -33,7 +34,9 @@ export function FeedRow({ item, isNew = false }: FeedRowProps) {
         <time className="tabular" dateTime={item.occurredAt} title={item.occurredAt}>
           {formattedTime}
         </time>
-        <span className={styles.mobileSource}>{item.source}</span>
+        <span className={styles.mobileSource}>
+          <SourceBadge source={item.source} />
+        </span>
       </div>
 
       <time className={`${styles.time} tabular`} dateTime={item.occurredAt} title={item.occurredAt}>
@@ -43,7 +46,7 @@ export function FeedRow({ item, isNew = false }: FeedRowProps) {
       <div className={styles.body}>
         <div className={styles.lineWrap}>
           <span className={styles.rowIcon} aria-hidden="true">
-            <FeedItemIcon name={item.icon} />
+            <FeedItemIcon name={item.icon} eventType={item.type} />
           </span>
           <p className={styles.line}>
             {item.renderedText}
@@ -61,7 +64,9 @@ export function FeedRow({ item, isNew = false }: FeedRowProps) {
         ) : null}
       </div>
 
-      <span className={styles.source}>{item.source}</span>
+      <span className={styles.source}>
+        <SourceBadge source={item.source} />
+      </span>
     </article>
   );
 }

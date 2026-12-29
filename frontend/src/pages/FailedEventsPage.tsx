@@ -6,6 +6,7 @@ import { useAuth } from "../auth/AuthContext";
 import { Button } from "../components/Button";
 import { ICON_SIZE, ICON_STROKE } from "../components/Icon";
 import { Select } from "../components/Input";
+import { SourceBadge } from "../components/SourceBadge";
 import { StatePanel } from "../components/StatePanel";
 import styles from "./FailedEventsPage.module.css";
 
@@ -200,6 +201,7 @@ export function FailedEventsPage() {
                 <article key={item.id} className={styles.row}>
                   <div className={styles.rowTop}>
                     <div className={styles.identity}>
+                      {!isBroken ? <SourceBadge source={item.source} /> : null}
                       <span className={styles.eventTitle}>{titleText}</span>
                     </div>
                     <span

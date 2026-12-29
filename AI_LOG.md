@@ -699,6 +699,21 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Phase 3: Source Colour Coding & Event-Type Icons (29 Dec 2026)
+
+- **Goal & what was asked:** Add WCAG AA semantic source colours (`billing` green, `crm` violet, `support` amber, neutral slate for unknown — always paired with icon and text label, never colour alone) and consistent event-type icons across both the React dashboard and the plain HTML/CSS/JS sample apps.
+- **What was built:**
+  - Dashboard: `frontend/src/styles/tokens.css` (source role tokens, widened `--col-source` to `140px`), `frontend/src/components/SourceBadge.{tsx,module.css,test.tsx}`, `frontend/src/components/Icon.tsx` (`EVENT_TYPE_ICON_MAP` fallback), applied in `FeedRow.{tsx,module.css}`, `FailedEventsPage.tsx`, and `SlackDeliveriesPage.tsx`.
+  - Sample apps: `sample-apps/producer-core/src/main/resources/static/{styles.css,app.js}` (`data-source` accents, source text badge, safe SVG DOM icons via `createElementNS`, no `innerHTML`).
+- **How it was verified (real outputs):**
+  - Frontend `npm run typecheck && npm run test:coverage && npm run build`: `20/20` test files, `127/127` tests passed; Stmts `95.00%`, Branches `90.10%`, Funcs `96.17%`, Lines `95.24%`; `vite build` succeeded.
+  - `node --check sample-apps/.../app.js` + unsafe HTML sink check: `STATIC_JS_SAFE_OK`.
+  - `sample-apps` `./mvnw -B clean verify`: `5/5` modules `BUILD SUCCESS` (`27.443 s`).
+- **Problems and fixes:** Removed the literal word `innerHTML` from a comment in `app.js` so the automated grep safety check passed cleanly.
+- **Still pending:** Visual screenshots at `360px` & `1440px` (Phase 7), Phases 4–7.
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).
