@@ -82,7 +82,7 @@ describe("AppShell role-aware navigation", () => {
     expect(await screen.findByRole("heading", { name: "History" })).toBeInTheDocument();
 
     await user.click(signOutBtn);
-    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(window.sessionStorage.getItem("eventripple.jwt")).toBeNull();
   });
 });

@@ -159,12 +159,122 @@ export function localDayTimeIso(
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}${sign}${offH}:${offM}`;
 }
 
-export async function signInThroughUi(page: Page, token: string): Promise<void> {
-  await page.goto("/");
-  await expect(page.locator("#access-token-input")).toBeVisible();
-  await page.locator("#access-token-input").fill(token);
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Live feed" })).toBeVisible();
+export function getAdminCredentials(): { email: string; password: string } {
+  const email = (
+    process.env.E2E_ADMIN_EMAIL ??
+    process.env.ADMIN_BOOTSTRAP_EMAIL ??
+    "e2e-admin@example.com"
+  ).trim();
+  const password = (
+    process.env.E2E_ADMIN_PASSWORD ??
+    process.env.ADMIN_BOOTSTRAP_PASSWORD ??
+    ""
+  ).trim();
+  if (!password) {
+    throw new Error(
+      "E2E_ADMIN_PASSWORD (or ADMIN_BOOTSTRAP_PASSWORD) must be set when running Playwright E2E tests.",
+    );
+  }
+  return { email, password };
+}
+
+export const E2E_MEMBER_EMAIL = "e2e-member@example.com";
+export const E2E_MEMBER_NAME = "E2E Member";
+export function getMemberPassword(): string {
+  return process.env.E2E_MEMBER_PASSWORD ?? "MemberPass123!";
+}
+
+export async function ensureMemberExists(request: APIRequestContext): Promise<void> {
+  const count = queryE2eDb(
+    `SELECT COUNT(*) FROM app_user WHERE email = '${E2E_MEMBER_EMAIL}';`,
+  );
+  if (Number(count) > 0) {
+    return;
+  }
+  const res = await request.post(`${BACKEND_URL}/api/auth/register`, {
+    headers: { "Content-Type": "application/json" },
+    data: {
+      email: E2E_MEMBER_EMAIL,
+      displayName: E2E_MEMBER_NAME,
+      password: getMemberPassword(),
+    },
+  });
+  expect(
+    [201, 409],
+    `ensureMemberExists failed: ${res.status()} ${await res.text()}`,
+  ).toContain(res.status());
+}
+
+export async function loginThroughUi(
+  page: Page,
+  email: string,
+  password: string,
+  expectedHeading = "Live feed",
+): Promise<void> {
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await page.locator("#login-email").fill(email);
+  await page.locator("#login-password").fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: expectedHeading })).toBeVisible();
+}
+
+export async function signInAsAdminUi(
+  page: Page,
+  expectedHeading = "Live feed",
+  navigate = true,
+): Promise<void> {
+  const { email, password } = getAdminCredentials();
+  if (navigate) {
+    await page.goto("/login");
+  }
+  await loginThroughUi(page, email, password, expectedHeading);
+}
+
+export async function signInAsMemberUi(
+  page: Page,
+  request: APIRequestContext,
+  expectedHeading = "Live feed",
+  navigate = true,
+): Promise<void> {
+  await ensureMemberExists(request);
+  if (navigate) {
+    await page.goto("/login");
+  }
+  await loginThroughUi(page, E2E_MEMBER_EMAIL, getMemberPassword(), expectedHeading);
+}
+
+export async function signInSampleAppUi(
+  page: Page,
+  appUrl: string,
+  displayName: string,
+  email: string,
+  password: string,
+): Promise<void> {
+  await page.goto(appUrl);
+  // If already signed in as this user, skip auth form.
+  const formVisible = await page.locator("#form-section").isVisible();
+  if (formVisible) {
+    return;
+  }
+  await expect(page.locator("#auth-section")).toBeVisible();
+  await page.locator("#auth-email").fill(email);
+  await page.locator("#auth-password").fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+
+  // If account doesn't exist yet on a fresh E2E DB, switch to Create account and register once.
+  const outcome = await Promise.race([
+    page.locator("#form-section").waitFor({ state: "visible", timeout: 5000 }).then(() => "ok"),
+    page.locator("#error").waitFor({ state: "visible", timeout: 5000 }).then(() => "err"),
+  ]);
+  if (outcome === "err") {
+    await page.locator("#auth-switch").click();
+    await expect(page.locator("#auth-name-field")).toBeVisible();
+    await page.locator("#auth-name").fill(displayName);
+    await page.locator("#auth-email").fill(email);
+    await page.locator("#auth-password").fill(password);
+    await page.locator("#auth-submit").click();
+    await expect(page.locator("#form-section")).toBeVisible();
+  }
 }
 
 export async function createTemplate(

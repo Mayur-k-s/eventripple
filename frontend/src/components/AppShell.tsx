@@ -126,7 +126,7 @@ export function AppShell({ children }: AppShellProps) {
         <div className={styles.railFooter}>
           {session ? (
             <div className={styles.userRow}>
-              <span className={styles.userName}>{session.subject}</span>
+              <span className={styles.userName}>{session.displayName ?? session.subject}</span>
               <span className={styles.userRole}>{isAdmin ? "Admin" : "Member"}</span>
             </div>
           ) : null}

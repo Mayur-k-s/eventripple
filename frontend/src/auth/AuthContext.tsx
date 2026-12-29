@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { ApiError, NetworkError, apiClient } from "../api/client";
+import type { LoginRequest, RegisterRequest } from "../api/types";
 import {
   clearStoredToken,
   loadStoredToken,
@@ -16,11 +17,17 @@ import {
   type SessionInfo,
 } from "./token";
 
+export interface AuthActionError {
+  message: string;
+  fieldErrors: Record<string, string>;
+}
+
 interface AuthContextValue {
   session: SessionInfo | null;
   isAdmin: boolean;
   authNotice: string | null;
-  signIn: (rawToken: string) => Promise<string | null>;
+  login: (payload: LoginRequest) => Promise<AuthActionError | null>;
+  register: (payload: RegisterRequest) => Promise<AuthActionError | null>;
   signOut: (notice?: string) => void;
 }
 
@@ -34,9 +41,31 @@ function readInitialSession(): { session: SessionInfo | null; notice: string | n
   const result = parseAndValidateToken(stored);
   if (!result.ok) {
     clearStoredToken();
-    return { session: null, notice: result.message };
+    return { session: null, notice: "Your session has expired. Sign in again to continue." };
   }
   return { session: result.session, notice: null };
+}
+
+function mapAuthError(err: unknown, fallback: string): AuthActionError {
+  if (err instanceof NetworkError) {
+    return {
+      message: "Can't reach the server right now. Check that the backend is running and try again.",
+      fieldErrors: {},
+    };
+  }
+  if (err instanceof ApiError) {
+    const fieldErrors: Record<string, string> = {};
+    for (const fe of err.fieldErrors) {
+      if (fe.field && !fieldErrors[fe.field]) {
+        fieldErrors[fe.field] = fe.message;
+      }
+    }
+    return {
+      message: err.message || fallback,
+      fieldErrors,
+    };
+  }
+  return { message: fallback, fieldErrors: {} };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -50,32 +79,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthNotice(notice ?? null);
   }, []);
 
-  const signIn = useCallback(async (rawToken: string): Promise<string | null> => {
-    const parsed = parseAndValidateToken(rawToken);
+  const acceptToken = useCallback((accessToken: string): AuthActionError | null => {
+    const parsed = parseAndValidateToken(accessToken);
     if (!parsed.ok) {
-      return parsed.message;
+      return { message: parsed.message, fieldErrors: {} };
     }
-
-    try {
-      await apiClient.getFeed(parsed.session.token, { limit: 1 });
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        return "This token was rejected. Check that it matches the running server.";
-      }
-      if (err instanceof NetworkError) {
-        return "Can't reach the server right now. Check that the backend is running and try again.";
-      }
-      if (err instanceof ApiError) {
-        return err.message || "Couldn't verify this token.";
-      }
-      return "Couldn't verify this token.";
-    }
-
     storeToken(parsed.session.token);
     setAuthNotice(null);
     setSession(parsed.session);
     return null;
   }, []);
+
+  const login = useCallback(
+    async (payload: LoginRequest): Promise<AuthActionError | null> => {
+      try {
+        const res = await apiClient.login(payload);
+        return acceptToken(res.accessToken);
+      } catch (err) {
+        return mapAuthError(err, "Couldn't sign in right now.");
+      }
+    },
+    [acceptToken],
+  );
+
+  const register = useCallback(
+    async (payload: RegisterRequest): Promise<AuthActionError | null> => {
+      try {
+        const res = await apiClient.register(payload);
+        return acceptToken(res.accessToken);
+      } catch (err) {
+        return mapAuthError(err, "Couldn't create your account right now.");
+      }
+    },
+    [acceptToken],
+  );
 
   useEffect(() => {
     if (!session) {
@@ -83,14 +120,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const remainingMs = session.expiresAtMs - Date.now();
     if (remainingMs <= 0) {
-      signOut("Your token has expired. Paste a new token to continue.");
+      signOut("Your session has expired. Sign in again to continue.");
       return;
     }
-    // Cap timeout delay to 32-bit signed max so long-lived tokens don't fire immediately.
     const delayMs = Math.min(remainingMs, 2_147_483_647);
     const timer = window.setTimeout(() => {
       if (session.expiresAtMs <= Date.now()) {
-        signOut("Your token has expired. Paste a new token to continue.");
+        signOut("Your session has expired. Sign in again to continue.");
       }
     }, delayMs);
     return () => window.clearTimeout(timer);
@@ -101,10 +137,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       isAdmin: session?.appRole === "ADMIN",
       authNotice,
-      signIn,
+      login,
+      register,
       signOut,
     }),
-    [session, authNotice, signIn, signOut],
+    [session, authNotice, login, register, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -5,6 +5,7 @@ import com.eventripple.producer.info.controller.AppInfoController;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ContextConfiguration;
@@ -19,7 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(controllers = AppInfoController.class)
+@WebMvcTest(controllers = AppInfoController.class, excludeAutoConfiguration = SecurityAutoConfiguration.class)
 @ContextConfiguration(classes = AppInfoController.class)
 @EnableConfigurationProperties(ProducerProperties.class)
 @TestPropertySource(properties = {

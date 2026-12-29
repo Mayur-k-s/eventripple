@@ -205,7 +205,7 @@ describe("FailedEventsPage", () => {
 
     await user.click(screen.getByRole("button", { name: "Replay" }));
     await user.click(screen.getByRole("button", { name: "Confirm replay" }));
-    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("handles list 403 and 401 errors", async () => {
@@ -218,6 +218,6 @@ describe("FailedEventsPage", () => {
     renderWithDataRouter("/failed");
     expect(await screen.findByText("Only admins can view failed events.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 });

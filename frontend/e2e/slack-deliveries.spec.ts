@@ -7,7 +7,8 @@ import {
   localDateString,
   localDayTimeIso,
   sendTestEvent,
-  signInThroughUi,
+  signInAsAdminUi,
+  signInAsMemberUi,
   userToken,
 } from "./helpers";
 
@@ -23,7 +24,7 @@ test("slack deliveries: member denied; admin sees notable delivery and filters b
   const viewerTok = userToken();
 
   // Member denied in UI and API.
-  await signInThroughUi(page, viewerTok);
+  await signInAsMemberUi(page, request);
   await page.goto("/deliveries");
   await expect(page.getByText("Only admins can view this page.")).toBeVisible();
   const memberRes = await request.get(`${BACKEND_URL}/api/notifications`, {
@@ -63,9 +64,7 @@ test("slack deliveries: member denied; admin sees notable delivery and filters b
 
   // Sign in as admin and land directly on /deliveries.
   await page.getByRole("button", { name: "Sign out" }).click();
-  await page.locator("#access-token-input").fill(adminTok);
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Slack deliveries" })).toBeVisible();
+  await signInAsAdminUi(page, "Slack deliveries", false);
 
   const row = page.locator("article", { hasText: `Slack check for ${subject}` });
   await expect(row).toBeVisible();

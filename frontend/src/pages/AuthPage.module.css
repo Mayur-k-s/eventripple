@@ -13,7 +13,7 @@
 
 .container {
   width: 100%;
-  max-width: 480px;
+  max-width: 440px;
   margin: auto;
   padding: var(--space-8) var(--space-4);
   display: flex;
@@ -55,8 +55,43 @@
   color: var(--color-text);
 }
 
+.errorBanner {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-error-border);
+  border-left: 3px solid var(--color-error);
+  background-color: var(--color-error-bg);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  color: var(--color-error);
+}
+
 .submitButton {
   width: 100%;
+}
+
+.switchRow {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.switchLink {
+  color: var(--color-navy);
+  font-weight: var(--weight-medium);
+  text-decoration: underline;
+}
+
+.switchLink:focus-visible {
+  outline: 2px solid var(--color-navy);
+  outline-offset: 2px;
+}
+
+.footnote {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  text-align: center;
 }
 
 @media (max-width: 767px) {

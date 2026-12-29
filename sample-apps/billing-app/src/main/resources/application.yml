@@ -1,6 +1,10 @@
 server:
   address: ${BILLING_SERVER_ADDRESS:127.0.0.1}
   port: ${BILLING_SERVER_PORT:8091}
+  servlet:
+    session:
+      cookie:
+        name: ER_BILLING_SESSION
 
 spring:
   application:

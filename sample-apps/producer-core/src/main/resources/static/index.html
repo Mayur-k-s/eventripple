@@ -10,13 +10,60 @@
     <div class="stripe" aria-hidden="true"></div>
     <main class="page">
       <header class="header">
-        <h1 id="app-title">Loading app...</h1>
-        <p class="subtitle">Sample app sending events through its local outbox to EventRipple</p>
+        <div class="header-top">
+          <div class="header-title-group">
+            <h1 id="app-title">Loading app...</h1>
+            <p class="subtitle">Sample app sending events through its local outbox to EventRipple</p>
+          </div>
+          <div id="user-bar" class="user-bar" hidden>
+            <div class="user-meta">
+              <span id="user-name" class="user-name"></span>
+              <span id="user-email" class="user-email"></span>
+            </div>
+            <button id="logout-button" type="button" class="button button-secondary">Log out</button>
+          </div>
+        </div>
       </header>
 
       <div id="init-error" class="error" role="alert" hidden></div>
       <div id="notice" class="notice" role="status" hidden></div>
       <div id="error" class="error" role="alert" hidden></div>
+
+      <section id="auth-section" class="card auth-card" aria-labelledby="auth-heading" hidden>
+        <div class="auth-header">
+          <h2 id="auth-heading" class="auth-heading">Sign in</h2>
+          <p id="auth-subtitle" class="subtitle">Sign in to send events from this app.</p>
+        </div>
+
+        <form id="auth-form" class="auth-form" novalidate>
+          <div id="auth-name-field" class="field" hidden>
+            <label class="label" for="auth-name">Name</label>
+            <input id="auth-name" class="input" type="text" autocomplete="name" maxlength="128" />
+          </div>
+
+          <div class="field">
+            <label class="label" for="auth-email">Email</label>
+            <input id="auth-email" class="input" type="email" autocomplete="email" maxlength="255" />
+          </div>
+
+          <div class="field">
+            <label class="label" for="auth-password">Password</label>
+            <input
+              id="auth-password"
+              class="input"
+              type="password"
+              autocomplete="current-password"
+              maxlength="72"
+            />
+            <span id="auth-password-hint" class="hint" hidden>Use 8 to 72 UTF-8 bytes.</span>
+          </div>
+
+          <div class="auth-actions">
+            <button id="auth-submit" type="submit" class="button button-primary">Sign in</button>
+            <button id="auth-switch" type="button" class="button button-secondary">Create account</button>
+          </div>
+        </form>
+      </section>
 
       <section id="form-section" class="card" aria-label="New action" hidden>
         <div class="grid">

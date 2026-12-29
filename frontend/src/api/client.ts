@@ -1,6 +1,7 @@
 import { createSseParser } from "./sse";
 import type {
   ApiErrorBody,
+  AuthResponse,
   EventAcceptedResponse,
   EventDetailResponse,
   EventRequest,
@@ -16,9 +17,11 @@ import type {
   FeedTemplateUpdateRequest,
   FeedUpdatesParams,
   FeedUpdatesResponse,
+  LoginRequest,
   NotificationResponse,
   NotificationStatus,
   PageResponse,
+  RegisterRequest,
   ReplayFailedEventResponse,
   TemplateDraftPreviewRequest,
   TemplatePreviewResponse,
@@ -87,14 +90,16 @@ interface RequestOptions {
 }
 
 async function requestJson<T>(
-  token: string,
+  token: string | null,
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${token}`,
     Accept: "application/json",
   };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   let body: string | undefined;
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -134,6 +139,20 @@ export interface FeedStreamCallbacks {
 }
 
 export const apiClient = {
+  register(payload: RegisterRequest): Promise<AuthResponse> {
+    return requestJson<AuthResponse>(null, "/api/auth/register", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  login(payload: LoginRequest): Promise<AuthResponse> {
+    return requestJson<AuthResponse>(null, "/api/auth/login", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
   getFeed(
     token: string,
     params: FeedFilterParams = {},

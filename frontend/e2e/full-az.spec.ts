@@ -3,12 +3,12 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
   BACKEND_URL,
-  adminToken,
   createUniqueRunId,
-  mintRuntimeToken,
+  getAdminCredentials,
   queryE2eDb,
-  signInThroughUi,
-  userToken,
+  signInAsAdminUi,
+  signInAsMemberUi,
+  signInSampleAppUi,
 } from "./helpers";
 
 const SCREENSHOT_DIR = path.resolve(import.meta.dirname, "..", "test-results", "screenshots");
@@ -106,8 +106,9 @@ test("ports and health endpoints are up", async ({ request }) => {
   }
 });
 
-test("dashboard A-Z: token gate, member restrictions, admin screens, and screenshots", async ({
+test("dashboard A-Z: login/register, member restrictions, admin screens, and screenshots", async ({
   page,
+  request,
 }) => {
   const tracker = attachNoiseTracker(page, (url, status) => {
     // Allow intentional 401/500 negative checks inside this test.
@@ -116,27 +117,24 @@ test("dashboard A-Z: token gate, member restrictions, admin screens, and screens
     return false;
   });
 
-  // 1. Token gate errors: invalid, expired, service-only.
-  await page.goto("/");
-  await assertCleanAndCapture(page, tracker, "token-gate");
+  // 1. Capture /login and /register screens at 1440px and 360px.
+  await page.goto("/login");
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await assertCleanAndCapture(page, tracker, "login");
 
-  await page.locator("#access-token-input").fill("not-a-jwt");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await expect(page.getByRole("heading", { name: "Create account" })).toBeVisible();
+  await assertCleanAndCapture(page, tracker, "register");
 
-  const expiredTok = mintRuntimeToken("e2e-expired", ["ADMIN"], -60);
-  await page.locator("#access-token-input").fill(expiredTok);
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
+  // 2. Invalid credentials produce a generic error.
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.locator("#login-email").fill("wrong-user@example.com");
+  await page.locator("#login-password").fill("WrongPassword1!");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("alert")).toContainText("Invalid email or password.");
 
-  const serviceTok = mintRuntimeToken("billing", ["SERVICE"], 600);
-  await page.locator("#access-token-input").fill(serviceTok);
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("alert")).toContainText("Use an admin or member token");
-
-  // 2. Member role: /live, /history, /rules (read-only), denied on /emit, /failed, /deliveries.
-  const viewerTok = userToken();
-  await signInThroughUi(page, viewerTok);
+  // 3. Member role: /live, /history, /rules (read-only), denied on /emit, /failed, /deliveries.
+  await signInAsMemberUi(page, request);
   await expect(page.getByRole("region", { name: "Last 24 hours" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Emit test event" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Failed events" })).toHaveCount(0);
@@ -149,11 +147,10 @@ test("dashboard A-Z: token gate, member restrictions, admin screens, and screens
     await expect(page.getByText("Only admins can view this page.")).toBeVisible();
   }
 
-  // 3. Admin role: capture every dashboard screen at 1440px and 360px.
-  const adminTok = adminToken();
+  // 4. Admin role: capture every dashboard screen at 1440px and 360px.
   await page.goto("/live");
   await page.getByRole("button", { name: "Sign out" }).click();
-  await signInThroughUi(page, adminTok);
+  await signInAsAdminUi(page, "Live feed", false);
   await expect(page.getByRole("region", { name: "Last 24 hours" })).toBeVisible();
   await assertCleanAndCapture(page, tracker, "live-feed");
 
@@ -220,13 +217,14 @@ test("sample apps A-Z: both buttons on billing, crm, support reach SENT and appe
   request,
 }) => {
   const runId = createUniqueRunId();
-  const adminTok = adminToken();
+  const samplePassword = "SamplePass123!";
 
   const apps = [
     {
       name: "billing",
       url: `${BILLING_URL}/`,
       actor: "Asha",
+      email: "e2e-billing@example.com",
       actions: [
         { button: "Create invoice", subject: `INV-E2E-${runId}`, notable: false },
         { button: "Record payment", subject: `PAY-E2E-${runId}`, notable: true },
@@ -236,6 +234,7 @@ test("sample apps A-Z: both buttons on billing, crm, support reach SENT and appe
       name: "crm",
       url: `${CRM_URL}/`,
       actor: "Rohan",
+      email: "e2e-crm@example.com",
       actions: [
         { button: "Add customer", subject: `CUST-E2E-${runId}`, notable: false },
         { button: "Mark deal won", subject: `DEAL-E2E-${runId}`, notable: true },
@@ -245,6 +244,7 @@ test("sample apps A-Z: both buttons on billing, crm, support reach SENT and appe
       name: "support",
       url: `${SUPPORT_URL}/`,
       actor: "Neha",
+      email: "e2e-support@example.com",
       actions: [
         { button: "Open ticket", subject: `TKT-OPEN-${runId}`, notable: false },
         { button: "Close ticket", subject: `TKT-CLOSE-${runId}`, notable: false },
@@ -252,12 +252,20 @@ test("sample apps A-Z: both buttons on billing, crm, support reach SENT and appe
     },
   ] as const;
 
-  const tracker = attachNoiseTracker(page);
+  const tracker = attachNoiseTracker(page, (url, status) => {
+    // Allow initial /api/auth/me 401 and first-run login 401 before registering on a fresh E2E DB.
+    if (status === 401 && (url.includes("/api/auth/me") || url.includes("/api/auth/login"))) {
+      return true;
+    }
+    return false;
+  });
 
   for (const app of apps) {
-    await page.goto(app.url);
+    await signInSampleAppUi(page, app.url, app.actor, app.email, samplePassword);
     await expect(page.locator("body")).toHaveAttribute("data-source", app.name);
     await expect(page.locator("#source-badge")).toContainText(app.name);
+    // Signed-in displayName should prefill Actor by default.
+    await expect(page.locator("#sample-actor")).toHaveValue(app.actor);
     if (app.name === "support") {
       await expect(page.locator("#amount-field")).toBeHidden();
       await expect(page.locator("#currency-field")).toBeHidden();
@@ -269,7 +277,6 @@ test("sample apps A-Z: both buttons on billing, crm, support reach SENT and appe
 
     for (const action of app.actions) {
       await page.locator("#sample-subject").fill(action.subject);
-      await page.locator("#sample-actor").fill(app.actor);
       await page.getByRole("button", { name: action.button }).click();
       const row = page.locator("article.row", { hasText: action.subject });
       await expect(row).toBeVisible();
@@ -296,7 +303,7 @@ test("sample apps A-Z: both buttons on billing, crm, support reach SENT and appe
   }
 
   // Also confirm they render on the dashboard with the right source tone badge.
-  await signInThroughUi(page, adminTok);
+  await signInAsAdminUi(page);
   for (const app of apps) {
     for (const action of app.actions) {
       const feedArticle = page.locator("article", { hasText: action.subject });
@@ -308,6 +315,7 @@ test("sample apps A-Z: both buttons on billing, crm, support reach SENT and appe
     }
   }
 
-  // Silence unused lint on request.
+  // Silence unused lint on request / helper.
   expect(request).toBeDefined();
+  expect(getAdminCredentials().email).toBeTruthy();
 });

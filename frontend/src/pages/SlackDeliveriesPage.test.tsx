@@ -151,6 +151,6 @@ describe("SlackDeliveriesPage", () => {
     renderWithDataRouter("/deliveries");
     expect(await screen.findByText("Only admins can view Slack deliveries.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 });

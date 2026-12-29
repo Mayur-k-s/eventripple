@@ -4,8 +4,7 @@ import {
   createTemplate,
   createUniqueRunId,
   sendTestEvent,
-  signInThroughUi,
-  userToken,
+  signInAsMemberUi,
 } from "./helpers";
 
 declare global {
@@ -25,7 +24,6 @@ test("key flow: created template renders new event on live feed without reload",
   const expectedSentence = `Asha Rao completed ${subject} for Acme (₹12,000)`;
 
   const adminTok = adminToken();
-  const viewerTok = userToken();
 
   // 1. Create a notable template for this unique event type before sending.
   await createTemplate(request, adminTok, {
@@ -37,7 +35,7 @@ test("key flow: created template renders new event on live feed without reload",
   });
 
   // 2. Open the Live feed and wait for the SSE connection status to reach "Live".
-  await signInThroughUi(page, viewerTok);
+  await signInAsMemberUi(page, request);
   await expect(page.getByText("Live", { exact: true }).first()).toBeVisible();
 
   // 3. Mark the page instance so we can prove no reload occurred.

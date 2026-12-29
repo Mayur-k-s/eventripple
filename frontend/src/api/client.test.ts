@@ -238,5 +238,29 @@ describe("apiClient", () => {
     );
     await apiClient.getFeedAnalytics("tok");
     expect(String(spy.mock.calls[0][0])).toBe("/api/feed/analytics?hours=24");
+
+    spy.mockClear();
+    spy.mockResolvedValueOnce(
+      mockJsonResponse({
+        accessToken: "jwt",
+        expiresAt: "2026-12-29T11:00:00Z",
+        user: { id: 1, email: "a@b.com", displayName: "A", role: "USER" },
+      }),
+    );
+    await apiClient.login({ email: "a@b.com", password: "password123" });
+    expect(String(spy.mock.calls[0][0])).toBe("/api/auth/login");
+    expect(new Headers(spy.mock.calls[0][1]?.headers).get("Authorization")).toBeNull();
+
+    spy.mockClear();
+    spy.mockResolvedValueOnce(
+      mockJsonResponse({
+        accessToken: "jwt",
+        expiresAt: "2026-12-29T11:00:00Z",
+        user: { id: 1, email: "a@b.com", displayName: "A", role: "USER" },
+      }, 201),
+    );
+    await apiClient.register({ email: "a@b.com", displayName: "A", password: "password123" });
+    expect(String(spy.mock.calls[0][0])).toBe("/api/auth/register");
+    expect(new Headers(spy.mock.calls[0][1]?.headers).get("Authorization")).toBeNull();
   });
 });

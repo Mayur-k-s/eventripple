@@ -7,7 +7,8 @@ import {
   localDayTimeIso,
   queryE2eDb,
   sendTestEvent,
-  signInThroughUi,
+  signInAsAdminUi,
+  signInAsMemberUi,
   userToken,
 } from "./helpers";
 
@@ -25,7 +26,7 @@ test("failed events: member is denied; admin views reason/attempts and replays o
   const viewerTok = userToken();
 
   // 1. Member cannot access /failed in UI and gets 403 from API.
-  await signInThroughUi(page, viewerTok);
+  await signInAsMemberUi(page, request);
   await page.goto("/failed");
   await expect(page.getByText("Only admins can view this page.")).toBeVisible();
   const memberApiRes = await request.get(`${BACKEND_URL}/api/failed-events`, {
@@ -60,10 +61,7 @@ test("failed events: member is denied; admin views reason/attempts and replays o
 
   // 3. Sign in as admin, open Failed events, verify row + attempts + reason, replay with inline confirm.
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.locator("#access-token-input")).toBeVisible();
-  await page.locator("#access-token-input").fill(adminTok);
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Failed events" })).toBeVisible();
+  await signInAsAdminUi(page, "Failed events", false);
 
   const row = page.locator("article", { hasText: externalId });
   await expect(row).toBeVisible();

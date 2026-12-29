@@ -4,7 +4,7 @@ import {
   adminToken,
   createUniqueRunId,
   sendTestEvent,
-  signInThroughUi,
+  signInAsMemberUi,
   userToken,
 } from "./helpers";
 
@@ -51,7 +51,7 @@ test("keyboard shortcuts: j/k select rows, Enter opens drawer, ? toggles help, /
     })
     .toBe(true);
 
-  await signInThroughUi(page, viewerTok);
+  await signInAsMemberUi(page, request);
   await expect(page.locator("article").first()).toBeVisible();
 
   // j selects first row, k stays on first, j moves to second.

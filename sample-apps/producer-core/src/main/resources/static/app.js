@@ -2,12 +2,13 @@
   "use strict";
 
   var POLL_MS = 2000;
+  var MIN_PASSWORD_BYTES = 8;
+  var MAX_PASSWORD_BYTES = 72;
 
   var APP_CONFIGS = {
     billing: {
       subjectLabel: "Customer or invoice",
       subjectPlaceholder: "Acme",
-      defaultActor: "Asha",
       showAmountFields: true,
       actions: [
         { type: "invoice.created", label: "Create invoice", primary: false, includeAmount: true },
@@ -17,7 +18,6 @@
     crm: {
       subjectLabel: "Customer or deal",
       subjectPlaceholder: "Acme Corp",
-      defaultActor: "Rohan",
       showAmountFields: true,
       actions: [
         { type: "customer.added", label: "Add customer", primary: false, includeAmount: false },
@@ -27,7 +27,6 @@
     support: {
       subjectLabel: "Ticket ID",
       subjectPlaceholder: "TKT-101",
-      defaultActor: "Neha",
       showAmountFields: false,
       actions: [
         { type: "ticket.opened", label: "Open ticket", primary: true, includeAmount: false },
@@ -37,9 +36,26 @@
   };
 
   var titleEl = document.getElementById("app-title");
+  var userBarEl = document.getElementById("user-bar");
+  var userNameEl = document.getElementById("user-name");
+  var userEmailEl = document.getElementById("user-email");
+  var logoutButtonEl = document.getElementById("logout-button");
   var initErrorEl = document.getElementById("init-error");
   var noticeEl = document.getElementById("notice");
   var errorEl = document.getElementById("error");
+
+  var authSectionEl = document.getElementById("auth-section");
+  var authHeadingEl = document.getElementById("auth-heading");
+  var authSubtitleEl = document.getElementById("auth-subtitle");
+  var authFormEl = document.getElementById("auth-form");
+  var authNameFieldEl = document.getElementById("auth-name-field");
+  var authNameInputEl = document.getElementById("auth-name");
+  var authEmailInputEl = document.getElementById("auth-email");
+  var authPasswordInputEl = document.getElementById("auth-password");
+  var authPasswordHintEl = document.getElementById("auth-password-hint");
+  var authSubmitEl = document.getElementById("auth-submit");
+  var authSwitchEl = document.getElementById("auth-switch");
+
   var formSectionEl = document.getElementById("form-section");
   var listSectionEl = document.getElementById("list-section");
   var subjectLabelEl = document.getElementById("subject-label");
@@ -69,6 +85,15 @@
     fallback: ["M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z", "M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"],
   };
 
+  var activeConfig = null;
+  var buttons = [];
+  var isSubmitting = false;
+  var authMode = "login";
+  var isAuthBusy = false;
+  var currentUser = null;
+  var csrfInfo = null;
+  var pollTimer = null;
+
   function createIcon(name, size) {
     var paths = ICON_PATHS[name] || ICON_PATHS.fallback;
     var svg = document.createElementNS(SVG_NS, "svg");
@@ -89,10 +114,6 @@
     return svg;
   }
 
-  var activeConfig = null;
-  var buttons = [];
-  var isSubmitting = false;
-
   function showMessage(el, text) {
     if (!text) {
       el.hidden = true;
@@ -101,6 +122,13 @@
     }
     el.textContent = text;
     el.hidden = false;
+  }
+
+  function utf8ByteLength(value) {
+    if (typeof TextEncoder === "function") {
+      return new TextEncoder().encode(value).length;
+    }
+    return value.length;
   }
 
   function formatTime(iso) {
@@ -122,24 +150,152 @@
     return "status status-pending";
   }
 
+  function parseError(response, fallbackMessage) {
+    return response
+      .json()
+      .catch(function () {
+        return null;
+      })
+      .then(function (body) {
+        var message = fallbackMessage;
+        if (body && Array.isArray(body.fieldErrors) && body.fieldErrors.length > 0) {
+          message = body.fieldErrors
+            .map(function (fe) {
+              return fe.message || fe.field;
+            })
+            .filter(Boolean)
+            .join(" ");
+        } else if (body && typeof body.message === "string" && body.message) {
+          message = body.message;
+        }
+        var err = new Error(message || "Request failed (" + response.status + ")");
+        err.status = response.status;
+        throw err;
+      });
+  }
+
   function readJson(url, options) {
-    return fetch(url, options).then(function (response) {
+    var opts = Object.assign({ credentials: "same-origin" }, options || {});
+    return fetch(url, opts).then(function (response) {
       if (!response.ok) {
-        return response
-          .json()
-          .catch(function () {
-            return null;
-          })
-          .then(function (body) {
-            var message =
-              body && typeof body.message === "string" && body.message
-                ? body.message
-                : "Request failed (" + response.status + ")";
-            throw new Error(message);
-          });
+        return parseError(response, "Request failed (" + response.status + ")");
+      }
+      if (response.status === 204) {
+        return null;
       }
       return response.json();
     });
+  }
+
+  function fetchCsrfToken() {
+    return readJson("/api/auth/csrf").then(function (data) {
+      csrfInfo = {
+        headerName: data && data.headerName ? data.headerName : "X-XSRF-TOKEN",
+        token: data && data.token ? data.token : "",
+      };
+      return csrfInfo;
+    });
+  }
+
+  function sendPost(url, body, allowCsrfRetry) {
+    var ready = csrfInfo && csrfInfo.token ? Promise.resolve(csrfInfo) : fetchCsrfToken();
+    return ready
+      .then(function (csrf) {
+        var headers = { "Content-Type": "application/json" };
+        headers[csrf.headerName] = csrf.token;
+        return fetch(url, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: headers,
+          body: body === undefined ? "{}" : JSON.stringify(body),
+        });
+      })
+      .then(function (response) {
+        if (response.status === 403 && allowCsrfRetry !== false) {
+          return fetchCsrfToken().then(function () {
+            return sendPost(url, body, false);
+          });
+        }
+        if (!response.ok) {
+          return parseError(response, "Request failed (" + response.status + ")");
+        }
+        if (response.status === 204) {
+          return null;
+        }
+        return response.json();
+      });
+  }
+
+  function stopPolling() {
+    if (pollTimer !== null) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function startPolling() {
+    stopPolling();
+    pollTimer = window.setInterval(loadRecent, POLL_MS);
+  }
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    var isRegister = mode === "register";
+    authHeadingEl.textContent = isRegister ? "Create account" : "Sign in";
+    authSubtitleEl.textContent = isRegister
+      ? "Register an account to send events from this app."
+      : "Sign in to send events from this app.";
+    authNameFieldEl.hidden = !isRegister;
+    authPasswordHintEl.hidden = !isRegister;
+    authPasswordInputEl.setAttribute("autocomplete", isRegister ? "new-password" : "current-password");
+    authSubmitEl.textContent = isRegister ? "Create account" : "Sign in";
+    authSwitchEl.textContent = isRegister ? "Sign in instead" : "Create account";
+    showMessage(errorEl, "");
+  }
+
+  function showAuthScreen(message) {
+    currentUser = null;
+    stopPolling();
+    userBarEl.hidden = true;
+    formSectionEl.hidden = true;
+    listSectionEl.hidden = true;
+    authSectionEl.hidden = false;
+    eventsListEl.textContent = "";
+    emptyStateEl.hidden = false;
+    eventsListEl.hidden = true;
+    if (message) {
+      showMessage(noticeEl, message);
+    }
+  }
+
+  function showSignedIn(user) {
+    currentUser = user;
+    userNameEl.textContent = user.displayName || user.email;
+    userEmailEl.textContent = user.email || "";
+    userBarEl.hidden = false;
+    authSectionEl.hidden = true;
+    formSectionEl.hidden = false;
+    listSectionEl.hidden = false;
+    actorInputEl.value = user.displayName || "";
+    authPasswordInputEl.value = "";
+    loadRecent();
+    startPolling();
+  }
+
+  function setAuthBusy(busy) {
+    isAuthBusy = busy;
+    authNameInputEl.disabled = busy;
+    authEmailInputEl.disabled = busy;
+    authPasswordInputEl.disabled = busy;
+    authSubmitEl.disabled = busy;
+    authSwitchEl.disabled = busy;
+    authSubmitEl.textContent = busy
+      ? authMode === "register"
+        ? "Creating..."
+        : "Signing in..."
+      : authMode === "register"
+        ? "Create account"
+        : "Sign in";
   }
 
   function setBusy(busyType) {
@@ -221,18 +377,114 @@
     });
   }
 
+  function handleUnauthorized() {
+    showMessage(errorEl, "");
+    showAuthScreen("Your session expired. Sign in again.");
+  }
+
   function loadRecent() {
+    if (!currentUser) {
+      return Promise.resolve();
+    }
     return Promise.all([readJson("/api/records"), readJson("/api/outbox")])
       .then(function (results) {
         renderEvents(results[0], results[1]);
       })
-      .catch(function () {
-        // Keep previous list on transient poll failure.
+      .catch(function (err) {
+        if (err && err.status === 401) {
+          handleUnauthorized();
+        }
+      });
+  }
+
+  function handleAuthSubmit(event) {
+    event.preventDefault();
+    if (isAuthBusy) {
+      return;
+    }
+    showMessage(errorEl, "");
+    showMessage(noticeEl, "");
+
+    var email = authEmailInputEl.value.trim();
+    var password = authPasswordInputEl.value;
+    var displayName = authNameInputEl.value.trim();
+
+    if (authMode === "register" && !displayName) {
+      showMessage(errorEl, "Error: Enter your name.");
+      return;
+    }
+    if (!email || email.indexOf("@") === -1) {
+      showMessage(errorEl, "Error: Enter a valid email address.");
+      return;
+    }
+    if (!password) {
+      showMessage(errorEl, "Error: Enter your password.");
+      return;
+    }
+    if (authMode === "register") {
+      var byteCount = utf8ByteLength(password);
+      if (byteCount < MIN_PASSWORD_BYTES || byteCount > MAX_PASSWORD_BYTES) {
+        showMessage(errorEl, "Error: Password must be between 8 and 72 UTF-8 bytes.");
+        return;
+      }
+    }
+
+    var endpoint = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+    var payload =
+      authMode === "register"
+        ? { email: email, displayName: displayName, password: password }
+        : { email: email, password: password };
+
+    setAuthBusy(true);
+    sendPost(endpoint, payload)
+      .then(function (user) {
+        authNameInputEl.value = "";
+        authPasswordInputEl.value = "";
+        showSignedIn(user);
+      })
+      .catch(function (err) {
+        showMessage(
+          errorEl,
+          "Error: " + (err && err.message ? err.message : "Could not sign in.")
+        );
+      })
+      .finally(function () {
+        setAuthBusy(false);
+      });
+  }
+
+  function handleLogout() {
+    showMessage(errorEl, "");
+    logoutButtonEl.disabled = true;
+    sendPost("/api/auth/logout", {})
+      .then(function () {
+        csrfInfo = null;
+        return fetchCsrfToken().catch(function () {
+          return null;
+        });
+      })
+      .then(function () {
+        setAuthMode("login");
+        showAuthScreen("You have logged out.");
+      })
+      .catch(function (err) {
+        if (err && err.status === 401) {
+          setAuthMode("login");
+          showAuthScreen("You have logged out.");
+          return;
+        }
+        showMessage(
+          errorEl,
+          "Error: " + (err && err.message ? err.message : "Could not log out.")
+        );
+      })
+      .finally(function () {
+        logoutButtonEl.disabled = false;
       });
   }
 
   function handleAction(action) {
-    if (isSubmitting || !activeConfig) {
+    if (isSubmitting || !activeConfig || !currentUser) {
       return;
     }
     showMessage(errorEl, "");
@@ -269,17 +521,17 @@
     }
 
     setBusy(action.type);
-    readJson("/api/records", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    })
+    sendPost("/api/records", payload)
       .then(function () {
         subjectInputEl.value = "";
         showMessage(noticeEl, "Saved. Delivery status updates below.");
         return loadRecent();
       })
       .catch(function (err) {
+        if (err && err.status === 401) {
+          handleUnauthorized();
+          return;
+        }
         showMessage(
           errorEl,
           "Error: " + (err && err.message ? err.message : "Could not save this action.")
@@ -303,8 +555,8 @@
     document.title = displayName + " - EventRipple";
     titleEl.textContent = displayName;
 
-    var headerEl = titleEl.parentElement;
-    if (headerEl && !document.getElementById("source-badge")) {
+    var headerGroupEl = titleEl.parentElement;
+    if (headerGroupEl && !document.getElementById("source-badge")) {
       var badge = document.createElement("span");
       badge.id = "source-badge";
       badge.className = "source-badge";
@@ -314,15 +566,13 @@
       badge.appendChild(badgeLabel);
       var row = document.createElement("div");
       row.className = "header-row";
-      headerEl.insertBefore(row, titleEl);
+      headerGroupEl.insertBefore(row, titleEl);
       row.appendChild(titleEl);
       row.appendChild(badge);
     }
 
     subjectLabelEl.textContent = config.subjectLabel;
     subjectInputEl.placeholder = config.subjectPlaceholder;
-    actorInputEl.value = config.defaultActor;
-
     amountFieldEl.hidden = !config.showAmountFields;
     currencyFieldEl.hidden = !config.showAmountFields;
 
@@ -340,11 +590,24 @@
       buttons.push({ el: button, action: action });
     });
 
-    formSectionEl.hidden = false;
-    listSectionEl.hidden = false;
+    authFormEl.addEventListener("submit", handleAuthSubmit);
+    authSwitchEl.addEventListener("click", function () {
+      showMessage(noticeEl, "");
+      setAuthMode(authMode === "login" ? "register" : "login");
+    });
+    logoutButtonEl.addEventListener("click", handleLogout);
 
-    loadRecent();
-    window.setInterval(loadRecent, POLL_MS);
+    return fetchCsrfToken()
+      .then(function () {
+        return readJson("/api/auth/me");
+      })
+      .then(function (user) {
+        showSignedIn(user);
+      })
+      .catch(function () {
+        setAuthMode("login");
+        showAuthScreen("");
+      });
   }
 
   readJson("/api/app-info")

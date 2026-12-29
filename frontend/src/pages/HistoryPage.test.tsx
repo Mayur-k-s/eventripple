@@ -272,7 +272,7 @@ describe("HistoryPage", () => {
     vi.spyOn(apiClient, "getFacets").mockRejectedValueOnce(new ApiError(401, "UNAUTHORIZED", "Expired"));
     vi.spyOn(apiClient, "getFeed").mockResolvedValueOnce({ items: [], nextCursor: null, watermark: 0 });
     renderHistory();
-    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("signs out when Load older returns 401", async () => {
@@ -284,7 +284,7 @@ describe("HistoryPage", () => {
     renderHistory();
     await screen.findByText("Asha created invoice INV-10");
     await user.click(screen.getByRole("button", { name: "Load older" }));
-    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("updates Type, From, To, and Clear filters controls cleanly", async () => {
@@ -309,7 +309,7 @@ describe("HistoryPage", () => {
     vi.spyOn(apiClient, "getFacets").mockResolvedValue(DEFAULT_FACETS);
     vi.spyOn(apiClient, "getFeed").mockRejectedValueOnce(new ApiError(401, "UNAUTHORIZED", "Expired"));
     renderHistory();
-    expect(await screen.findByRole("heading", { name: "Paste your access token" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("supports keyboard shortcuts j, Enter, ?, and / on History", async () => {

@@ -68,7 +68,7 @@ class SchemaIntegrationTest {
         List<String> versions = Arrays.stream(flyway.info().applied())
                 .map(info -> info.getVersion().getVersion())
                 .toList();
-        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
 
         List<String> tables = jdbcTemplate.queryForList(
                 """
@@ -85,7 +85,8 @@ class SchemaIntegrationTest {
                 "feed_template",
                 "notification_delivery",
                 "feed_facet",
-                "failed_event"
+                "failed_event",
+                "app_user"
         );
     }
 
