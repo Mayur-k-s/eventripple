@@ -6,7 +6,7 @@ import {
   localDateString,
   localDayTimeIso,
   sendTestEvent,
-  signInThroughUi,
+  signInAsMemberUi,
   userToken,
 } from "./helpers";
 
@@ -143,7 +143,7 @@ test("history filters: each filter and combination show matching rows and exclud
   };
 
   // Sign in and navigate to History via the navigation rail.
-  await signInThroughUi(page, viewerTok);
+  await signInAsMemberUi(page, request);
   await Promise.all([
     page.waitForResponse((res) => {
       const url = new URL(res.url());

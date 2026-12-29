@@ -5,7 +5,8 @@ import {
   createTemplate,
   createUniqueRunId,
   sendTestEvent,
-  signInThroughUi,
+  signInAsAdminUi,
+  signInAsMemberUi,
   userToken,
 } from "./helpers";
 
@@ -52,7 +53,7 @@ test("event detail drawer: member sees status only; admin sees raw data and Slac
     .toBe(true);
 
   // Member opens drawer -> sees processing & Slack status, NEVER raw data.
-  await signInThroughUi(page, viewerTok);
+  await signInAsMemberUi(page, request);
   await page.locator(`article[data-event-id="${accepted.eventId}"]`).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
@@ -66,9 +67,7 @@ test("event detail drawer: member sees status only; admin sees raw data and Slac
 
   // Admin opens drawer -> sees raw event data JSON.
   await page.getByRole("button", { name: "Sign out" }).click();
-  await page.locator("#access-token-input").fill(adminTok);
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Live feed" })).toBeVisible();
+  await signInAsAdminUi(page, "Live feed", false);
 
   await page.locator(`article[data-event-id="${accepted.eventId}"]`).click();
   await expect(dialog).toBeVisible();

@@ -6,7 +6,7 @@ import {
   localDateString,
   localDayTimeIso,
   sendTestEvent,
-  signInThroughUi,
+  signInAsMemberUi,
   userToken,
 } from "./helpers";
 
@@ -39,7 +39,7 @@ test("analytics strip: displays trailing 24h counts by source on Live feed", asy
     })
     .toBe(true);
 
-  await signInThroughUi(page, viewerTok);
+  await signInAsMemberUi(page, request);
   const strip = page.getByRole("region", { name: "Last 24 hours" });
   await expect(strip).toBeVisible();
   await expect(strip).toContainText(source);
