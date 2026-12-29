@@ -131,7 +131,7 @@ public class NotificationSender {
                     """
                     UPDATE notification_delivery
                     SET status = 'SENT', attempts = ?, sent_at = ?, last_error = NULL
-                    WHERE id = ?
+                    WHERE id = ? AND status = 'PENDING'
                     """,
                     attempts,
                     nowUtc,

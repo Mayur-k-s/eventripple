@@ -40,7 +40,7 @@ In this order; stop when time runs out.
 3. Shareable filter links (filters kept in the URL).
 4. Slack delivery log.
 5. Keyboard shortcuts for the feed.
-6. Small analytics strip: events per hour by source, read from a rollup table.
+6. Small analytics strip: events per hour by source, **built with Option B (direct indexed query on `feed_item`, no migration/rollup table)**. Measured read-only with `EXPLAIN ANALYZE` on `eventripple.feed_item` (`1,000,037` rows, `PRIMARY` range scan): trailing 24h (`18` rows → `6` buckets) **`0.109 ms`**; dense 24h (`2026-12-24`–`2026-12-25`, `10,991` rows → `72` buckets) **`78.6 ms`**; dense 7d (`2026-12-18`–`2026-12-25`, `77,291` rows → `504` buckets) **`469 ms`**.
 
 ### Volume and targets
 
@@ -182,10 +182,12 @@ At 10 lakh rows the indexes give the speed, not the partitions. Partitions help 
 | --- | --- | --- | --- |
 | POST /api/events | id?, source, type, occurredAt, actor?, actorId?, subject?, data? (64 KB max) | 202 {eventId, status} | 400, 401, 403, 413, 429 |
 | POST /api/events/test | same body | 202 {eventId, status} | 400, 401, 403, 429 |
+| GET /api/events/{id} *(built — ADMIN & USER)* | none | 200 event detail + optional Slack summary (`data`, `failureReason`, Slack `lastError` for `ADMIN` only) | 401, 403, 404 |
 | GET /api/feed | type, source, actor, actorId, from, to, cursor, limit (50, max 100) | 200 {items, nextCursor, watermark} | 400, 401 |
 | GET /api/feed/updates | since, same filters | 200 {items, watermark, hasMore} | 400, 401 |
 | GET /api/feed/stream *(built — Phase 6)* | none | 200, text/event-stream (25 s heartbeat, no proxy buffering) | 400, 401, 503 |
 | GET /api/feed/facets | none | 200 {types, sources, actors} (actors include optional `label` from `feed_facet.label`) | 401 |
+| GET /api/feed/analytics *(built — Option B, no rollup table)* | hours? (1–168, default 24) | 200 {hours, from, to, buckets[{hour, source, count}], total} | 400, 401 |
 | GET /api/failed-events *(built — Phase 8, admin only)* | status?, page, size | 200 page (no `payload`) | 400, 401, 403 |
 | POST /api/failed-events/{id}/replay *(built — Phase 8, admin only)* | none | 202 {id, eventId, status} | 401, 403, 404, 409 |
 | GET /api/feed-templates | page, size | 200 page | 401 |

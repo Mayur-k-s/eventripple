@@ -672,6 +672,124 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Phase 1: Failed Events Screen & `attempts` Field (29 Dec 2026)
+
+- **Goal & what was asked:** Build the admin-only Failed events screen (`/failed`) with status filter, pagination, failure reason, nullable `attempts` count (batch-loaded, no migration, no N+1), inline replay confirmation, broken-message handling, and `401`/`403`/`409`/network error handling. Check idempotency across replay (concurrent double replay already covered by `FailedEventIntegrationTest`).
+- **What was built:**
+  - Backend: `FailedEventResponse.java` (added nullable `Integer attempts`), `FailedEventMapper.java`, `FailedEventService.java` (single batch `NamedParameterJdbcTemplate` query `SELECT id, attempts FROM activity_event WHERE id IN (:ids)`), `FailedEventServiceTest.java`, `FailedEventIntegrationTest.java`.
+  - Frontend: `frontend/src/api/{types.ts,client.ts,client.test.ts}` (`listFailedEvents`, `replayFailedEvent`), `frontend/src/pages/FailedEventsPage.{tsx,module.css,test.tsx}`, `frontend/src/App.tsx` (wired `/failed` inside `<AdminOnlyRoute>`), `frontend/e2e/failed-events.spec.ts` (to run against `eventripple_e2e` in Phase 7).
+- **How it was verified (real outputs):**
+  - Backend `JAVA_HOME=.../temurin-25.jdk/Contents/Home ./mvnw -B clean verify org.pitest:pitest-maven:mutationCoverage`: `151/151` tests passed; JaCoCo line `97.6%` (`2072/2123`), branch `90.68%` (`671/740`); PIT `89%` (`191/214`).
+  - Frontend `npm run typecheck && npm run test:coverage && npm run build`: `18/18` test files, `121/121` tests passed; Stmts `95.03%`, Branches `90.15%`, Funcs `95.93%`, Lines `95.30%`; `vite build` succeeded.
+- **Problems and fixes:** Initial frontend coverage was `89.88%` branches (`FailedEventsPage.tsx` `87.5%`); added pagination mock order fix plus invalid timestamp / `404` / empty-`409` replay assertions to reach `90.15%` overall (`91.25%` on `FailedEventsPage.tsx`). Fixed `failed-events.spec.ts` column name from `last_error` to `failure_reason` after checking `V2__create_activity_event.sql`.
+- **Still pending:** Playwright execution of `failed-events.spec.ts` (Phase 7 against `eventripple_e2e`), Phases 2–7.
+
+---
+
+## Phase 2: Slack Deliveries Screen (29 Dec 2026)
+
+- **Goal & what was asked:** Build the admin-only Slack deliveries screen (`/deliveries`) using the existing `GET /api/notifications?status=&page=&size=` endpoint, showing status (icon + text), attempts, `lastError`, time (`sentAt` / `nextAttemptAt`), status filter (`PENDING`, `SENT`, `FAILED`), pagination, and loading/empty/error/`401`/`403` states. Check idempotency of Slack sends (`NotificationSender` uses `FOR UPDATE SKIP LOCKED` on `status = 'PENDING'` and `notification_delivery` has `UNIQUE (event_id)`; noted `markSent` improvement to guard `AND status = 'PENDING'` to be bundled in Phase 4 backend edit).
+- **What was built:**
+  - Frontend: `frontend/src/api/{types.ts,client.ts,client.test.ts}` (`NotificationStatus`, `NotificationResponse`, `listNotifications`), `frontend/src/pages/SlackDeliveriesPage.{tsx,module.css,test.tsx}`, `frontend/src/App.tsx` (wired `/deliveries` inside `<AdminOnlyRoute>`), `frontend/e2e/slack-deliveries.spec.ts`.
+  - Backend: no changes needed.
+- **How it was verified (real outputs):**
+  - Frontend `npm run typecheck && npm run test:coverage && npm run build`: `19/19` test files, `125/125` tests passed; Stmts `95.03%`, Branches `90.05%`, Funcs `96.15%`, Lines `95.27%`; `vite build` succeeded.
+- **Problems and fixes:** None.
+- **Still pending:** Playwright execution of `slack-deliveries.spec.ts` (Phase 7), Phases 3–7.
+
+---
+
+## Phase 3: Source Colour Coding & Event-Type Icons (29 Dec 2026)
+
+- **Goal & what was asked:** Add WCAG AA semantic source colours (`billing` green, `crm` violet, `support` amber, neutral slate for unknown — always paired with icon and text label, never colour alone) and consistent event-type icons across both the React dashboard and the plain HTML/CSS/JS sample apps.
+- **What was built:**
+  - Dashboard: `frontend/src/styles/tokens.css` (source role tokens, widened `--col-source` to `140px`), `frontend/src/components/SourceBadge.{tsx,module.css,test.tsx}`, `frontend/src/components/Icon.tsx` (`EVENT_TYPE_ICON_MAP` fallback), applied in `FeedRow.{tsx,module.css}`, `FailedEventsPage.tsx`, and `SlackDeliveriesPage.tsx`.
+  - Sample apps: `sample-apps/producer-core/src/main/resources/static/{styles.css,app.js}` (`data-source` accents, source text badge, safe SVG DOM icons via `createElementNS`, no `innerHTML`).
+- **How it was verified (real outputs):**
+  - Frontend `npm run typecheck && npm run test:coverage && npm run build`: `20/20` test files, `127/127` tests passed; Stmts `95.00%`, Branches `90.10%`, Funcs `96.17%`, Lines `95.24%`; `vite build` succeeded.
+  - `node --check sample-apps/.../app.js` + unsafe HTML sink check: `STATIC_JS_SAFE_OK`.
+  - `sample-apps` `./mvnw -B clean verify`: `5/5` modules `BUILD SUCCESS` (`27.443 s`).
+- **Problems and fixes:** Removed the literal word `innerHTML` from a comment in `app.js` so the automated grep safety check passed cleanly.
+- **Still pending:** Visual screenshots at `360px` & `1440px` (Phase 7), Phases 4–7.
+
+---
+
+## Phase 4: Event Detail API & Drawer (29 Dec 2026)
+
+- **Goal & what was asked:** Add `GET /api/events/{id}` allowing `ADMIN` and `USER` (blocking `SERVICE` tokens with `403`), with raw `data`, `failureReason`, and Slack `lastError` returned **only for `ADMIN`** (enforced in backend and tested). Add `EventDetailDrawer` wired to `FeedRow` on Live feed and History. Also harden `NotificationSender.markSent` with `AND status = 'PENDING'`.
+- **What was built:**
+  - Backend: `EventDetailResponse.java`, `EventDetailService.java`, `EventController.java`, `SecurityConfig.java` (`GET /api/events/*` → `ADMIN`, `USER`), `NotificationDeliveryRepository.java` (`findByEventId`), `NotificationSender.java` (`AND status = 'PENDING'`), `EventDetailServiceTest.java`, `EventDetailIntegrationTest.java`.
+  - Frontend: `frontend/src/api/{types.ts,client.ts,client.test.ts}`, `frontend/src/components/EventDetailDrawer.{tsx,module.css,test.tsx}`, `frontend/src/components/FeedRow.{tsx,module.css,test.tsx}`, `frontend/src/pages/{LiveFeedPage,LiveFeedPage.test,HistoryPage}.tsx`, `frontend/e2e/event-detail.spec.ts`.
+  - Docs: updated API table in `docs/design.md`.
+- **How it was verified (real outputs):**
+  - Backend `clean verify org.pitest:pitest-maven:mutationCoverage`: `155/155` tests passed; JaCoCo line `97.64%` (`2113/2164`), branch `90.82%` (`683/752`); PIT `90%` (`199/222`).
+  - Frontend `npm run typecheck && npm run test:coverage && npm run build`: `22/22` test files, `134/134` tests passed; Stmts `94.95%`, Branches `90.07%`, Funcs `96.09%`, Lines `95.16%`; `vite build` succeeded.
+- **Problems and fixes:** `EventDetailServiceTest` initially called a non-existent `NotificationDelivery` constructor; switched to mocking `NotificationDelivery`. Initial Phase 4 frontend branches dipped to `88.95%` (new `FeedRow` interactive branches); added `FeedRow.test.tsx`, `LiveFeedPage` drawer open/close test, and null-timestamp/inner-click assertions in `EventDetailDrawer.test.tsx` to reach `90.07%`.
+- **Still pending:** Playwright execution of `event-detail.spec.ts` (Phase 7), Phases 5–7.
+
+---
+
+## Phase 5: Feed Keyboard Shortcuts (29 Dec 2026)
+
+- **Goal & what was asked:** Add keyboard shortcuts to the feed (`j`/`k` navigate rows, `Enter` opens Event detail drawer, `r` reveals queued new events or refreshes when disconnected, `/` jumps to History filters, `?` toggles help dialog, `Escape` closes dialog or clears selection), ignoring keystrokes inside form controls / `contentEditable` or with `Ctrl`/`Meta`/`Alt`.
+- **What was built:**
+  - `frontend/src/hooks/useFeedShortcuts.{ts,test.tsx}`, `frontend/src/components/ShortcutsDialog.{tsx,module.css,test.tsx}`, wired into `frontend/src/pages/{LiveFeedPage,LiveFeedPage.module.css,LiveFeedPage.test,HistoryPage,HistoryPage.test}`, plus `frontend/e2e/shortcuts.spec.ts`.
+- **How it was verified (real outputs):**
+  - Frontend `npm run typecheck && npm run test:coverage && npm run build`: `24/24` test files, `138/138` tests passed; Stmts `95.13%`, Branches `90.13%`, Funcs `96.39%`, Lines `95.38%`; `vite build` succeeded.
+- **Problems and fixes:** Initial Phase 5 branches dipped to `89.53%`; added shortcut tests inside `HistoryPage.test.tsx` and `LiveFeedPage.test.tsx` (and removed redundant `useCallback` wrapper) to reach `90.13%`.
+- **Still pending:** Playwright execution of `shortcuts.spec.ts` (Phase 7), Phases 6–7.
+
+---
+
+## Phase 6: Hourly Feed Analytics Strip (Option B, No Migration) (29 Dec 2026)
+
+- **Goal & what was asked:** Add `GET /api/feed/analytics?hours=24` (`1..168` hours, authenticated `ADMIN`/`USER`) querying `feed_item` directly without any migration or rollup table, measure query time read-only on the `1M+`-row dev DB, update `docs/design.md`, and add a flat non-blocking hourly `AnalyticsStrip` on `LiveFeedPage`.
+- **What was built:**
+  - Backend: `FeedAnalyticsBucket.java`, `FeedAnalyticsResponse.java`, `FeedQueryRepository.java` (`findHourlyAnalytics`), `FeedService.java` (`getAnalytics`), `FeedController.java` (`GET /api/feed/analytics`), `FeedServiceAnalyticsTest.java`, `FeedAnalyticsIntegrationTest.java`.
+  - Frontend: `frontend/src/api/{types.ts,client.ts,client.test.ts}` (`getFeedAnalytics`), `frontend/src/components/AnalyticsStrip.{tsx,module.css,test.tsx}`, wired into `LiveFeedPage.tsx` and `LiveFeedPage.test.tsx`, plus `frontend/e2e/analytics.spec.ts`.
+  - Docs: updated `docs/design.md` with API contract and real `EXPLAIN ANALYZE` timings.
+- **How it was verified (real outputs):**
+  - Read-only `EXPLAIN ANALYZE` on `eventripple.feed_item` (`1,000,037` rows): trailing 24h (`18` rows → `6` buckets) `0.109 ms`; dense 24h (`2026-12-24`–`2026-12-25`, `10,991` rows → `72` buckets) `78.6 ms`; dense 7d (`2026-12-18`–`2026-12-25`, `77,291` rows → `504` buckets) `469 ms`.
+  - Backend `clean verify org.pitest:pitest-maven:mutationCoverage`: `157/157` tests passed; JaCoCo line `97.66%` (`2132/2183`), branch `90.74%` (`686/756`); PIT `89%` (`202/227`).
+  - Frontend `npm run typecheck && npm run test:coverage && npm run build`: `25/25` test files, `140/140` tests passed; Stmts `95.29%`, Branches `90.07%`, Funcs `96.54%`, Lines `95.51%`; `vite build` succeeded.
+- **Problems and fixes:** Noted non-fatal `act(...)` warning on `AnalyticsStrip` in the first `LiveFeedPage` loading test (does not fail tests).
+- **Still pending:** Phase 7 (full A–Z E2E across isolated `_e2e` DBs, 3 consecutive runs, screenshots at `360px` & `1440px`, restore dev servers, `docs/test-report.md`).
+
+---
+
+## Phase 7: Full A-Z E2E Verification & Test Report (29 Dec 2026)
+
+- **Goal & what was asked:** Create `sample_billing_e2e`, `sample_crm_e2e`, `sample_support_e2e` databases with scoped grants, run full Playwright A-Z checks across all dashboard pages and all 3 sample apps against isolated `_e2e` DBs (mock Slack, runtime tokens), capture `360px` & `1440px` screenshots, run 3 consecutive full suites (`retries: 0`), run live aggregator-outage recovery test, restore dev servers, and write `docs/test-report.md`.
+- **What was built / fixed:**
+  - `frontend/e2e/full-az.spec.ts` (ports/health, noise tracker for `console.error`/`pageerror`/unexpected HTTP errors, token gate negative checks, member restrictions, admin screens, rule create/delete, emit test event, mocked `500`, all 3 sample apps both buttons, exact `COUNT(*) = 1` & `notable` checks, `360px`/`1440px` screenshots & overflow checks).
+  - Fixed real UI bug in `sample-apps/producer-core/src/main/resources/static/styles.css`: added `[hidden] { display: none !important; }` so Support hides Amount/Currency fields. Rebuilt `sample-apps` (`5/5` modules `BUILD SUCCESS`, `27.005 s`).
+  - Fixed E2E readiness polls (`history-filters.spec.ts`, `shortcuts.spec.ts`, `event-detail.spec.ts`) to filter by `source`/`type` so reruns survive >100 rows in `eventripple_e2e`.
+  - Fixed E2E selectors (`failed-events.spec.ts`, `slack-deliveries.spec.ts`, `full-az.spec.ts`) and disabled screenshot animations to avoid mid-transition drawer artifacts.
+  - Added `docs/test-report.md`.
+- **How it was verified (real outputs):**
+  - 3 consecutive Playwright E2E runs (`retries: 0`): Run 1 `10 passed (39.1s)`, Run 2 `10 passed (34.6s)`, Run 3 `10 passed (37.1s)`.
+  - Outage recovery (`:8081` stopped): billing/crm/support returned `PENDING` (`attempts=2`, `feed_rows_during_outage=0`); after restart all 3 reached `SENT` (`attempts=7`) with `COUNT(*) = 1` each in `eventripple_e2e.feed_item`.
+  - Visual screenshot checks: `live-feed-1440`, `sample-billing-1440`, `sample-crm-360`, `sample-support-1440`, `slack-deliveries-1440`, `failed-events-1440`, `failed-events-360` all clean.
+  - Restored dev backend (`:8081`) and dev sample apps (`:8091`–`:8093`) against dev databases; RabbitMQ queues `0` messages before swap back.
+- **Still pending:** Push/merge to remote (not done per instruction), real Slack webhook URL test, optional AWS deployment.
+
+---
+
+## Idempotency Audit, Fresh-Clone E2E Verification & Doc Fixes (29 Dec 2026)
+
+- **Goal & what was asked:** Audit all 5 idempotency cases with exact test proof (no new features), verify a fresh clone of `3712c48` following `README.md` including all 4 E2E databases on an isolated Compose project without touching dev data, fix README gaps, update and commit `docs/frontend-status.md`, and commit locally without pushing.
+- **What was built / fixed:**
+  - Tests: `EventIngestIntegrationTest.sequentialDuplicateWithSameIdReturnsExistingEventIdAndKeepsFirstPayload` (explicit-id sequential duplicate); `SlackNotificationIntegrationTest` assertion verifying `sendNextDue()` returns `false` after `SENT` and WireMock receives exactly `1` POST.
+  - Configurable isolated E2E ports: `frontend/vite.config.ts` (`FRONTEND_PORT`, default `5173`), `frontend/e2e/full-az.spec.ts` (`E2E_BASE_URL`, `E2E_BILLING_URL`, `E2E_CRM_URL`, `E2E_SUPPORT_URL`).
+  - Docs: updated `README.md` (all 4 E2E DBs + `MYSQL_CONTAINER`, all 8 Playwright specs, sample template seeding step, isolated port vars, replace-not-append `.env` guidance, CI count corrected from `13`/`11` to `14`/`12`) and `docs/frontend-status.md` (updated to current state based on `3712c48`).
+- **How it was verified (real outputs):**
+  - `EventIngestIntegrationTest` (`12/12`) + `SlackNotificationIntegrationTest` (`4/4`): `16/16` passed (`BUILD SUCCESS`, `52.566 s`).
+  - Fresh clone of `3712c48` in `/tmp/eventripple-fresh-check` with isolated Compose project `eventripple-fresh` (`3310`, `5674`, `15674`), backend `8089`, sample apps `8191–8193`, Vite `5179`, all 4 `_e2e` databases created and templates seeded: `backend` packaged (`4.152 s`), `sample-apps` packaged (`3.554 s`), `npm ci` (`5s`, 0 vulnerabilities), Playwright E2E `10 passed (36.2s)` (`retries: 0`). Isolated stack and temp dir removed afterwards; all 5 dev ports stayed healthy.
+- **Issues found & noted:** `node_modules/.vite/vitest/` cache files are tracked in git (visible in fresh clone); left untracked/unchanged to avoid unrelated deletions.
+- **Still pending:** Push/merge to remote (not run per instruction), real Slack webhook URL test, optional AWS deployment.
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).

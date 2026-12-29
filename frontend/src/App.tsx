@@ -4,10 +4,11 @@ import { useAuth } from "./auth/AuthContext";
 import { AppShell, type ConnectionState } from "./components/AppShell";
 import { StatePanel } from "./components/StatePanel";
 import { EmitTestEventPage } from "./pages/EmitTestEventPage";
+import { FailedEventsPage } from "./pages/FailedEventsPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { LiveFeedPage } from "./pages/LiveFeedPage";
-import { PlaceholderPage } from "./pages/PlaceholderPage";
 import { RuleEditorPage } from "./pages/RuleEditorPage";
+import { SlackDeliveriesPage } from "./pages/SlackDeliveriesPage";
 import { TokenGatePage } from "./pages/TokenGatePage";
 
 function AdminOnlyRoute({ children }: { children: React.ReactNode }) {
@@ -53,10 +54,7 @@ export function App() {
           path="/failed"
           element={
             <AdminOnlyRoute>
-              <PlaceholderPage
-                title="Failed events"
-                description="Failed events and replay will be built in a later step."
-              />
+              <FailedEventsPage />
             </AdminOnlyRoute>
           }
         />
@@ -64,10 +62,7 @@ export function App() {
           path="/deliveries"
           element={
             <AdminOnlyRoute>
-              <PlaceholderPage
-                title="Slack deliveries"
-                description="Delivery tracking will be built in a later step."
-              />
+              <SlackDeliveriesPage />
             </AdminOnlyRoute>
           }
         />

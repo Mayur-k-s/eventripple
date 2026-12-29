@@ -7,6 +7,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Optional;
+
 public interface NotificationDeliveryRepository extends JpaRepository<NotificationDelivery, Long> {
 
     @EntityGraph(attributePaths = "event")
@@ -14,4 +16,6 @@ public interface NotificationDeliveryRepository extends JpaRepository<Notificati
 
     @EntityGraph(attributePaths = "event")
     Page<NotificationDelivery> findByStatusOrderByIdDesc(NotificationStatus status, Pageable pageable);
+
+    Optional<NotificationDelivery> findByEventId(Long eventId);
 }

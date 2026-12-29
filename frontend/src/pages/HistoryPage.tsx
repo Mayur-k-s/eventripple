@@ -4,9 +4,12 @@ import { ApiError, apiClient } from "../api/client";
 import type { FeedFacetsResponse, FeedItemResponse } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Button } from "../components/Button";
+import { EventDetailDrawer } from "../components/EventDetailDrawer";
 import { FeedRow } from "../components/FeedRow";
 import { Input, Select } from "../components/Input";
+import { ShortcutsDialog } from "../components/ShortcutsDialog";
 import { StatePanel } from "../components/StatePanel";
+import { useFeedShortcuts } from "../hooks/useFeedShortcuts";
 import { getLocalDateKey, groupItemsByLocalDay } from "../lib/format";
 import {
   EMPTY_HISTORY_FILTERS,
@@ -46,6 +49,9 @@ export function HistoryPage() {
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [selectedItem, setSelectedItem] = useState<FeedItemResponse | null>(null);
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const requestIdRef = useRef(0);
   const seenIdsRef = useRef<Set<number>>(new Set());
@@ -221,6 +227,25 @@ export function HistoryPage() {
   }, [facets, filters.type]);
 
   const filtersButtonLabel = activeCount > 0 ? `Filters (${activeCount})` : "Filters";
+  const orderedItems = useMemo(() => dayGroups.flatMap((g) => g.items), [dayGroups]);
+  const activeItemId = activeIndex !== null ? orderedItems[activeIndex]?.id ?? null : null;
+
+  useFeedShortcuts({
+    itemCount: orderedItems.length,
+    activeIndex,
+    disabled: selectedItem !== null || helpOpen,
+    onActiveIndexChange: setActiveIndex,
+    onOpenActive: () => {
+      if (activeIndex !== null && orderedItems[activeIndex]) {
+        setSelectedItem(orderedItems[activeIndex]);
+      }
+    },
+    onJumpToFilters: () => {
+      setMobilePanelOpen(true);
+      document.getElementById("history-filter-person")?.focus();
+    },
+    onToggleHelp: () => setHelpOpen((open) => !open),
+  });
 
   return (
     <section className={styles.page} aria-labelledby="history-heading">
@@ -281,7 +306,12 @@ export function HistoryPage() {
                       {group.heading}
                     </h2>
                     {group.items.map((item) => (
-                      <FeedRow key={item.id} item={item} />
+                      <FeedRow
+                        key={item.id}
+                        item={item}
+                        isActive={item.id === activeItemId}
+                        onSelect={setSelectedItem}
+                      />
                     ))}
                   </section>
                 ))}
@@ -401,6 +431,11 @@ export function HistoryPage() {
           </Button>
         </aside>
       </div>
+
+      {selectedItem ? (
+        <EventDetailDrawer item={selectedItem} onClose={() => setSelectedItem(null)} />
+      ) : null}
+      {helpOpen ? <ShortcutsDialog onClose={() => setHelpOpen(false)} /> : null}
     </section>
   );
 }

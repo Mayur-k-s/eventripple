@@ -1,5 +1,6 @@
 package com.eventripple.activityfeed.feed.controller;
 
+import com.eventripple.activityfeed.feed.dto.FeedAnalyticsResponse;
 import com.eventripple.activityfeed.feed.dto.FeedFacetsResponse;
 import com.eventripple.activityfeed.feed.dto.FeedPageResponse;
 import com.eventripple.activityfeed.feed.dto.FeedUpdatesResponse;
@@ -65,6 +66,12 @@ public class FeedController {
     @Operation(summary = "List filter facets", description = "Returns known types, sources, and actors (with optional display labels) from feed_facet.")
     public FeedFacetsResponse getFacets() {
         return feedService.getFacets();
+    }
+
+    @GetMapping("/analytics")
+    @Operation(summary = "Hourly event counts by source", description = "Aggregates feed_item over the trailing window (1-168 hours, default 24) using the PRIMARY index range scan.")
+    public FeedAnalyticsResponse getAnalytics(@RequestParam(defaultValue = "24") int hours) {
+        return feedService.getAnalytics(hours);
     }
 
     @GetMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

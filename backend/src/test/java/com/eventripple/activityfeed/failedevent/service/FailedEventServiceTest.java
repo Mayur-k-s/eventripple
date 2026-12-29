@@ -71,6 +71,12 @@ class FailedEventServiceTest {
         assertThat(captor.getAllValues().get(2).getReason()).isEqualTo("Parse error");
 
         FailedEvent row = new FailedEvent(10L, "billing", "evt-1", null, "Boom", now);
+        FailedEvent brokenRow = new FailedEvent(null, null, null, "bad", "Malformed", now);
+        when(failedRepo.findAllByOrderByFailedAtDescIdDesc(any(PageRequest.class)))
+                .thenReturn(new PageImpl<>(List.of(brokenRow)));
+        PageResponse<FailedEventResponse> brokenPage = service.list(null, 0, 20);
+        assertThat(brokenPage.items().get(0).attempts()).isNull();
+
         when(failedRepo.findAllByOrderByFailedAtDescIdDesc(any(PageRequest.class)))
                 .thenReturn(new PageImpl<>(List.of(row)));
         PageResponse<FailedEventResponse> all = service.list(null, 0, 20);

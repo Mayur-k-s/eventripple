@@ -2,7 +2,11 @@ import { createSseParser } from "./sse";
 import type {
   ApiErrorBody,
   EventAcceptedResponse,
+  EventDetailResponse,
   EventRequest,
+  FailedEventResponse,
+  FailedEventStatus,
+  FeedAnalyticsResponse,
   FeedFacetsResponse,
   FeedFilterParams,
   FeedItemResponse,
@@ -12,7 +16,10 @@ import type {
   FeedTemplateUpdateRequest,
   FeedUpdatesParams,
   FeedUpdatesResponse,
+  NotificationResponse,
+  NotificationStatus,
   PageResponse,
+  ReplayFailedEventResponse,
   TemplateDraftPreviewRequest,
   TemplatePreviewResponse,
 } from "./types";
@@ -171,6 +178,17 @@ export const apiClient = {
     return requestJson<FeedFacetsResponse>(token, "/api/feed/facets", { signal });
   },
 
+  getFeedAnalytics(
+    token: string,
+    hours = 24,
+    signal?: AbortSignal,
+  ): Promise<FeedAnalyticsResponse> {
+    return requestJson<FeedAnalyticsResponse>(token, "/api/feed/analytics", {
+      params: { hours },
+      signal,
+    });
+  },
+
   listTemplates(
     token: string,
     page = 0,
@@ -237,6 +255,55 @@ export const apiClient = {
     return requestJson<EventAcceptedResponse>(token, "/api/events/test", {
       method: "POST",
       body: payload,
+    });
+  },
+
+  getEventDetail(
+    token: string,
+    eventId: number,
+    signal?: AbortSignal,
+  ): Promise<EventDetailResponse> {
+    return requestJson<EventDetailResponse>(token, `/api/events/${eventId}`, {
+      signal,
+    });
+  },
+
+  listFailedEvents(
+    token: string,
+    params: { status?: FailedEventStatus; page?: number; size?: number } = {},
+    signal?: AbortSignal,
+  ): Promise<PageResponse<FailedEventResponse>> {
+    return requestJson<PageResponse<FailedEventResponse>>(token, "/api/failed-events", {
+      params: {
+        status: params.status,
+        page: params.page ?? 0,
+        size: params.size ?? 20,
+      },
+      signal,
+    });
+  },
+
+  replayFailedEvent(
+    token: string,
+    id: number,
+  ): Promise<ReplayFailedEventResponse> {
+    return requestJson<ReplayFailedEventResponse>(token, `/api/failed-events/${id}/replay`, {
+      method: "POST",
+    });
+  },
+
+  listNotifications(
+    token: string,
+    params: { status?: NotificationStatus; page?: number; size?: number } = {},
+    signal?: AbortSignal,
+  ): Promise<PageResponse<NotificationResponse>> {
+    return requestJson<PageResponse<NotificationResponse>>(token, "/api/notifications", {
+      params: {
+        status: params.status,
+        page: params.page ?? 0,
+        size: params.size ?? 20,
+      },
+      signal,
     });
   },
 

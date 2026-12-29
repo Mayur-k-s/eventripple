@@ -198,5 +198,45 @@ describe("apiClient", () => {
     );
     await apiClient.getFeedUpdates("tok", { since: 0 });
     expect(String(spy.mock.calls[0][0])).toBe("/api/feed/updates?since=0&limit=50");
+
+    spy.mockClear();
+    spy.mockResolvedValueOnce(mockJsonResponse({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
+    await apiClient.listFailedEvents("tok", { status: "FAILED", page: 1, size: 10 });
+    expect(String(spy.mock.calls[0][0])).toBe("/api/failed-events?status=FAILED&page=1&size=10");
+
+    spy.mockClear();
+    spy.mockResolvedValueOnce(mockJsonResponse({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
+    await apiClient.listFailedEvents("tok");
+    expect(String(spy.mock.calls[0][0])).toBe("/api/failed-events?page=0&size=20");
+
+    spy.mockClear();
+    spy.mockResolvedValueOnce(mockJsonResponse({ id: 5, eventId: 42, status: "REPLAYED" }, 202));
+    const replayed = await apiClient.replayFailedEvent("tok", 5);
+    expect(String(spy.mock.calls[0][0])).toBe("/api/failed-events/5/replay");
+    expect(spy.mock.calls[0][1]?.method).toBe("POST");
+    expect(replayed.status).toBe("REPLAYED");
+
+    spy.mockClear();
+    spy.mockResolvedValueOnce(mockJsonResponse({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
+    await apiClient.listNotifications("tok", { status: "SENT", page: 1, size: 10 });
+    expect(String(spy.mock.calls[0][0])).toBe("/api/notifications?status=SENT&page=1&size=10");
+
+    spy.mockClear();
+    spy.mockResolvedValueOnce(mockJsonResponse({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
+    await apiClient.listNotifications("tok");
+    expect(String(spy.mock.calls[0][0])).toBe("/api/notifications?page=0&size=20");
+
+    spy.mockClear();
+    spy.mockResolvedValueOnce(mockJsonResponse({ id: 9, source: "billing", status: "PROCESSED" }));
+    const detail = await apiClient.getEventDetail("tok", 9);
+    expect(String(spy.mock.calls[0][0])).toBe("/api/events/9");
+    expect(detail.id).toBe(9);
+
+    spy.mockClear();
+    spy.mockResolvedValueOnce(
+      mockJsonResponse({ hours: 24, from: "a", to: "b", buckets: [], total: 0 }),
+    );
+    await apiClient.getFeedAnalytics("tok");
+    expect(String(spy.mock.calls[0][0])).toBe("/api/feed/analytics?hours=24");
   });
 });

@@ -1,6 +1,7 @@
 package com.eventripple.activityfeed.feed.repository;
 
 import com.eventripple.activityfeed.feed.dto.FacetActorResponse;
+import com.eventripple.activityfeed.feed.dto.FeedAnalyticsBucket;
 import com.eventripple.activityfeed.feed.dto.FeedFacetsResponse;
 import com.eventripple.activityfeed.feed.dto.FeedItemResponse;
 import com.eventripple.activityfeed.feed.dto.FeedCursor;
@@ -13,11 +14,14 @@ import org.springframework.stereotype.Repository;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
 @Repository
 public class FeedQueryRepository {
+
+    private static final DateTimeFormatter HOUR_BUCKET_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private static final String BASE_COLUMNS = """
             id, event_id, occurred_at, source, type, actor, actor_id,
@@ -113,6 +117,27 @@ public class FeedQueryRepository {
         );
 
         return new FeedFacetsResponse(types, sources, actors);
+    }
+
+    public List<FeedAnalyticsBucket> findHourlyAnalytics(Instant fromUtc, Instant toUtc) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("from", LocalDateTime.ofInstant(fromUtc, ZoneOffset.UTC))
+                .addValue("to", LocalDateTime.ofInstant(toUtc, ZoneOffset.UTC));
+        return jdbc.query(
+                """
+                SELECT DATE_FORMAT(occurred_at, '%Y-%m-%d %H:00:00') AS bucket, source, COUNT(*) AS cnt
+                FROM feed_item
+                WHERE occurred_at >= :from AND occurred_at < :to
+                GROUP BY bucket, source
+                ORDER BY bucket ASC, source ASC
+                """,
+                params,
+                (rs, rowNum) -> new FeedAnalyticsBucket(
+                        LocalDateTime.parse(rs.getString("bucket"), HOUR_BUCKET_FORMAT).toInstant(ZoneOffset.UTC),
+                        rs.getString("source"),
+                        rs.getLong("cnt")
+                )
+        );
     }
 
     private void appendFilters(StringBuilder sql, MapSqlParameterSource params, FeedFilter filter) {

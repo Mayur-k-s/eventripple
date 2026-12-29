@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Wifi, WifiOff } from "lucide-react";
 import { ApiError, apiClient } from "../api/client";
 import type { FeedItemResponse } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import type { ConnectionState } from "../components/AppShell";
+import { AnalyticsStrip } from "../components/AnalyticsStrip";
 import { Button } from "../components/Button";
+import { EventDetailDrawer } from "../components/EventDetailDrawer";
 import { FeedRow } from "../components/FeedRow";
 import { ICON_SIZE, ICON_STROKE } from "../components/Icon";
+import { ShortcutsDialog } from "../components/ShortcutsDialog";
 import { StatePanel } from "../components/StatePanel";
+import { useFeedShortcuts } from "../hooks/useFeedShortcuts";
 import {
   formatTime,
   getLocalDateKey,
@@ -39,6 +44,7 @@ export function LiveFeedPage({
   onConnectionStateChange,
 }: LiveFeedPageProps) {
   const { session, signOut } = useAuth();
+  const navigate = useNavigate();
   const token = session?.token ?? "";
 
   const [loadState, setLoadState] = useState<LoadState>("loading");
@@ -52,6 +58,9 @@ export function LiveFeedPage({
   const [reloadNonce, setReloadNonce] = useState(0);
   const [todayKey, setTodayKey] = useState<string>(() => getLocalDateKey(new Date()));
   const [freshIds, setFreshIds] = useState<Set<number>>(() => new Set());
+  const [selectedItem, setSelectedItem] = useState<FeedItemResponse | null>(null);
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const seenIdsRef = useRef<Set<number>>(new Set());
   const watermarkRef = useRef<number>(0);
@@ -324,6 +333,32 @@ export function LiveFeedPage({
     }
   }
 
+  const orderedItems = useMemo(() => dayGroups.flatMap((g) => g.items), [dayGroups]);
+  const activeItemId = activeIndex !== null ? orderedItems[activeIndex]?.id ?? null : null;
+
+  function handleRevealOrRefresh() {
+    if (pendingItems.length > 0) {
+      handleShowPending();
+    } else if (connectionState === "disconnected") {
+      setReloadNonce((n) => n + 1);
+    }
+  }
+
+  useFeedShortcuts({
+    itemCount: orderedItems.length,
+    activeIndex,
+    disabled: selectedItem !== null || helpOpen,
+    onActiveIndexChange: setActiveIndex,
+    onOpenActive: () => {
+      if (activeIndex !== null && orderedItems[activeIndex]) {
+        setSelectedItem(orderedItems[activeIndex]);
+      }
+    },
+    onRevealOrRefresh: handleRevealOrRefresh,
+    onJumpToFilters: () => navigate("/history"),
+    onToggleHelp: () => setHelpOpen((open) => !open),
+  });
+
   const pendingLabel =
     pendingItems.length === 1
       ? "Show 1 new event"
@@ -360,12 +395,19 @@ export function LiveFeedPage({
             {lastUpdated ? <span>Updated {formatTime(lastUpdated)}</span> : null}
           </div>
         </div>
-        {loadState === "ready" && connectionState === "disconnected" ? (
-          <Button variant="secondary" onClick={() => setReloadNonce((n) => n + 1)}>
-            Refresh
+        <div className={styles.headerActions}>
+          <Button variant="secondary" onClick={() => setHelpOpen(true)}>
+            Shortcuts (?)
           </Button>
-        ) : null}
+          {loadState === "ready" && connectionState === "disconnected" ? (
+            <Button variant="secondary" onClick={() => setReloadNonce((n) => n + 1)}>
+              Refresh
+            </Button>
+          ) : null}
+        </div>
       </header>
+
+      <AnalyticsStrip />
 
       {connectionState === "disconnected" && loadState === "ready" ? (
         <div className={styles.disconnectedBanner} role="alert">
@@ -415,7 +457,13 @@ export function LiveFeedPage({
                   {group.heading}
                 </h2>
                 {group.items.map((item) => (
-                  <FeedRow key={item.id} item={item} isNew={freshIds.has(item.id)} />
+                  <FeedRow
+                    key={item.id}
+                    item={item}
+                    isNew={freshIds.has(item.id)}
+                    isActive={item.id === activeItemId}
+                    onSelect={setSelectedItem}
+                  />
                 ))}
               </section>
             ))}
@@ -441,6 +489,11 @@ export function LiveFeedPage({
           ) : null}
         </>
       )}
+
+      {selectedItem ? (
+        <EventDetailDrawer item={selectedItem} onClose={() => setSelectedItem(null)} />
+      ) : null}
+      {helpOpen ? <ShortcutsDialog onClose={() => setHelpOpen(false)} /> : null}
     </section>
   );
 }
