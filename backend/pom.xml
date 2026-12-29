@@ -221,6 +221,7 @@
                 </dependencies>
                 <configuration>
                     <targetClasses>
+                        <param>com.eventripple.activityfeed.auth.service.*</param>
                         <param>com.eventripple.activityfeed.event.service.*</param>
                         <param>com.eventripple.activityfeed.feed.service.*</param>
                         <param>com.eventripple.activityfeed.template.service.*</param>

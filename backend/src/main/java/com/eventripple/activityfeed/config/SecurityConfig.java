@@ -1,6 +1,7 @@
 package com.eventripple.activityfeed.config;
 
 import com.eventripple.activityfeed.common.ErrorResponseWriter;
+import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -13,10 +14,14 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
@@ -54,6 +59,7 @@ public class SecurityConfig {
                     auth.dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll();
                     auth.requestMatchers("/actuator/health/**").permitAll();
                     auth.requestMatchers("/actuator/metrics/**").hasRole("ADMIN");
+                    auth.requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll();
                     if (isDev) {
                         auth.requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll();
                     }
@@ -87,7 +93,25 @@ public class SecurityConfig {
     }
 
     @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    public JwtEncoder jwtEncoder(SecurityProperties properties) {
+        SecretKey key = buildSigningKey(properties);
+        return new NimbusJwtEncoder(new ImmutableSecret<>(key));
+    }
+
+    @Bean
     public JwtDecoder jwtDecoder(SecurityProperties properties) {
+        SecretKey key = buildSigningKey(properties);
+        return NimbusJwtDecoder.withSecretKey(key)
+                .macAlgorithm(MacAlgorithm.HS256)
+                .build();
+    }
+
+    private SecretKey buildSigningKey(SecurityProperties properties) {
         String secret = properties.getJwtSecret();
         if (secret == null || secret.isBlank()) {
             throw new IllegalStateException("JWT_SECRET environment variable must be set");
@@ -96,10 +120,7 @@ public class SecurityConfig {
         if (keyBytes.length < MIN_SECRET_BYTES) {
             throw new IllegalStateException("JWT_SECRET must be at least 32 bytes long");
         }
-        SecretKey key = new SecretKeySpec(keyBytes, "HmacSHA256");
-        return NimbusJwtDecoder.withSecretKey(key)
-                .macAlgorithm(MacAlgorithm.HS256)
-                .build();
+        return new SecretKeySpec(keyBytes, "HmacSHA256");
     }
 
     @Bean
