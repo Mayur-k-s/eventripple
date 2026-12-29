@@ -12,6 +12,10 @@ import {
 } from "./helpers";
 
 const SCREENSHOT_DIR = path.resolve(import.meta.dirname, "..", "test-results", "screenshots");
+const BASE_URL = (process.env.E2E_BASE_URL ?? "http://localhost:5173").replace(/\/+$/, "");
+const BILLING_URL = (process.env.E2E_BILLING_URL ?? "http://127.0.0.1:8091").replace(/\/+$/, "");
+const CRM_URL = (process.env.E2E_CRM_URL ?? "http://127.0.0.1:8092").replace(/\/+$/, "");
+const SUPPORT_URL = (process.env.E2E_SUPPORT_URL ?? "http://127.0.0.1:8093").replace(/\/+$/, "");
 
 function ensureScreenshotDir(): void {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
@@ -89,11 +93,11 @@ async function assertCleanAndCapture(page: Page, tracker: NoiseTracker, name: st
 
 test("ports and health endpoints are up", async ({ request }) => {
   const checks = [
-    ["vite", "http://localhost:5173/"],
+    ["vite", `${BASE_URL}/`],
     ["backend", `${BACKEND_URL}/actuator/health`],
-    ["billing", "http://127.0.0.1:8091/api/app-info"],
-    ["crm", "http://127.0.0.1:8092/api/app-info"],
-    ["support", "http://127.0.0.1:8093/api/app-info"],
+    ["billing", `${BILLING_URL}/api/app-info`],
+    ["crm", `${CRM_URL}/api/app-info`],
+    ["support", `${SUPPORT_URL}/api/app-info`],
   ] as const;
 
   for (const [label, url] of checks) {
@@ -221,7 +225,7 @@ test("sample apps A-Z: both buttons on billing, crm, support reach SENT and appe
   const apps = [
     {
       name: "billing",
-      url: "http://127.0.0.1:8091/",
+      url: `${BILLING_URL}/`,
       actor: "Asha",
       actions: [
         { button: "Create invoice", subject: `INV-E2E-${runId}`, notable: false },
@@ -230,7 +234,7 @@ test("sample apps A-Z: both buttons on billing, crm, support reach SENT and appe
     },
     {
       name: "crm",
-      url: "http://127.0.0.1:8092/",
+      url: `${CRM_URL}/`,
       actor: "Rohan",
       actions: [
         { button: "Add customer", subject: `CUST-E2E-${runId}`, notable: false },
@@ -239,7 +243,7 @@ test("sample apps A-Z: both buttons on billing, crm, support reach SENT and appe
     },
     {
       name: "support",
-      url: "http://127.0.0.1:8093/",
+      url: `${SUPPORT_URL}/`,
       actor: "Neha",
       actions: [
         { button: "Open ticket", subject: `TKT-OPEN-${runId}`, notable: false },

@@ -174,9 +174,12 @@ class SlackNotificationIntegrationTest {
         assertThat(row1.get("status")).as("last_error=%s", row1.get("last_error")).isEqualTo("SENT");
         assertThat(row1.get("attempts")).isEqualTo(1);
         assertThat(row1.get("sent_at")).isNotNull();
-        wireMock.verify(postRequestedFor(urlEqualTo("/hooks/secret-token"))
+        wireMock.verify(1, postRequestedFor(urlEqualTo("/hooks/secret-token"))
                 .withHeader("Content-Type", equalTo("application/json"))
                 .withRequestBody(containing("&lt;!channel&gt; Paid &amp; &lt;ok&gt; &gt; 0")));
+        // Calling sendNextDue() again after SENT must not re-claim or re-send.
+        assertThat(sender.sendNextDue()).isFalse();
+        wireMock.verify(1, postRequestedFor(urlEqualTo("/hooks/secret-token")));
 
         // 429 with Retry-After: 42
         wireMock.resetAll();

@@ -160,40 +160,71 @@ npm run test:coverage   # enforces >= 90% lines, statements, branches, functions
 npm run build
 ```
 
-### 5. Browser E2E tests (Playwright, isolated `eventripple_e2e` database)
+### 5. Browser E2E tests (Playwright, isolated `_e2e` databases)
 
-The browser E2E suite (`frontend/e2e/`) covers:
-- **Key flow (`live-feed.spec.ts`):** creates a notable template, opens the Live feed, waits for SSE `Live`, sends an event, clicks **Show 1 new event**, and asserts the rendered sentence appears without a page reload.
-- **History filters (`history-filters.spec.ts`):** tests `Person` (`actorId` and `actor`-only), `Source`, `Type`, `From`/`To` date range (via UI date inputs), and a combined filter, checking both shown and excluded rows.
+The browser E2E suite (`frontend/e2e/`) covers all 8 specs:
+- **`live-feed.spec.ts`:** creates a notable template, opens the Live feed, waits for SSE `Live`, sends an event, clicks **Show 1 new event**, and asserts the rendered sentence appears without a page reload.
+- **`history-filters.spec.ts`:** tests `Person` (`actorId` and `actor`-only), `Source`, `Type`, `From`/`To` date range (via UI date inputs), and a combined filter, checking both shown and excluded rows.
+- **`failed-events.spec.ts`:** member denied (`403` / no-permission panel); admin views reason and `attempts`, replays with inline confirmation, and verifies single feed row.
+- **`slack-deliveries.spec.ts`:** member denied (`403` / no-permission panel); admin verifies `SENT` delivery and status filter.
+- **`event-detail.spec.ts`:** member sees status only (no `data`, `failureReason`, or Slack `lastError`); admin sees raw JSON and Slack status.
+- **`shortcuts.spec.ts`:** `j`/`k` row selection, `Enter` drawer open, `?` help dialog, `/` jump to History, `Escape` close.
+- **`analytics.spec.ts`:** trailing 24-hour analytics strip grouped by source on Live feed.
+- **`full-az.spec.ts`:** checks all 5 ports (`5173`, `8081`, `8091–8093`), tracks `console.error`/`pageerror`/unexpected HTTP errors, tests token gate negative cases, member restrictions, admin flows (rule create/delete, emit test event, mocked `500`), clicks both buttons on Billing, CRM, and Support verifying `SENT` + exact count `1` + `notable` flag + Support hides Amount/Currency, and captures `360px` & `1440px` screenshots under `frontend/test-results/screenshots/`.
 
 A `globalSetup` safety guard checks `E2E_DB_NAME` (must be `eventripple_e2e`) and compares `/api/feed` and `/api/feed/facets` against `eventripple_e2e` in MySQL, aborting immediately if the backend points at the dev database. Runtime `ADMIN`/`USER` tokens are signed in memory from `JWT_SECRET` (never from saved tokens in `.env`).
 
-**One-time database & grant setup** (requires MySQL root password from `.env`):
+**One-time database & grant setup** (requires `scripts/create-sample-schemas.sh` to have been run first so `billing_app`, `crm_app`, and `support_app` exist; set `MYSQL_CONTAINER` if your Compose project name is not `eventripple`):
 
 ```bash
 set -a && source .env && set +a
-docker exec -i -e MYSQL_PWD="$MYSQL_ROOT_PASSWORD" eventripple-mysql-1 mysql -u root <<EOF
+MYSQL_CONTAINER="${E2E_MYSQL_CONTAINER:-eventripple-mysql-1}"
+MYSQL_CONTAINER="$MYSQL_CONTAINER" ./scripts/create-sample-schemas.sh
+docker exec -i -e MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQL_CONTAINER" mysql -u root <<EOF
 CREATE DATABASE IF NOT EXISTS eventripple_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE IF NOT EXISTS sample_billing_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE IF NOT EXISTS sample_crm_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE IF NOT EXISTS sample_support_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 GRANT ALL PRIVILEGES ON eventripple_e2e.* TO \`${DB_USER}\`@\`%\`;
+GRANT ALL PRIVILEGES ON sample_billing_e2e.* TO 'billing_app'@'%';
+GRANT ALL PRIVILEGES ON sample_crm_e2e.* TO 'crm_app'@'%';
+GRANT ALL PRIVILEGES ON sample_support_e2e.* TO 'support_app'@'%';
 FLUSH PRIVILEGES;
 EOF
 ```
 
 **Run the suite:**
 
-1. Stop any running dev backend first (so two backends do not consume the same RabbitMQ queues), and start the backend against `eventripple_e2e`:
+1. Stop any running dev backend and dev sample apps first (so two backends do not consume the same RabbitMQ queues). Start the backend against `eventripple_e2e` with mock Slack:
    ```bash
+   set -a && source .env && set +a
    cd backend
    DB_NAME=eventripple_e2e EVENTRIPPLE_NOTIFY_MODE=mock \
      JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home \
      ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
    ```
-2. In another terminal, run Playwright (reuses Vite on `http://localhost:5173`, or starts it if stopped):
+2. Seed the 6 sample-app templates into `eventripple_e2e` (required for `full-az.spec.ts`):
+   ```bash
+   (
+     set -a && source .env && set +a
+     ADMIN_TOKEN="$(node scripts/mint-dev-token.mjs admin)"
+     export ADMIN_TOKEN
+     AGGREGATOR_URL="http://127.0.0.1:${SERVER_PORT:-8081}" node scripts/seed-sample-templates.mjs
+   )
+   ```
+3. Start all 3 sample apps against their `_e2e` databases (in separate terminals):
+   ```bash
+   (set -a && source .env && set +a; export BILLING_DB_NAME=sample_billing_e2e BILLING_AGGREGATOR_URL="http://127.0.0.1:${SERVER_PORT:-8081}" BILLING_SERVICE_TOKEN="$(node scripts/mint-dev-token.mjs billing)"; cd sample-apps && ./mvnw -pl billing-app spring-boot:run)
+   (set -a && source .env && set +a; export CRM_DB_NAME=sample_crm_e2e CRM_AGGREGATOR_URL="http://127.0.0.1:${SERVER_PORT:-8081}" CRM_SERVICE_TOKEN="$(node scripts/mint-dev-token.mjs crm)"; cd sample-apps && ./mvnw -pl crm-app spring-boot:run)
+   (set -a && source .env && set +a; export SUPPORT_DB_NAME=sample_support_e2e SUPPORT_AGGREGATOR_URL="http://127.0.0.1:${SERVER_PORT:-8081}" SUPPORT_SERVICE_TOKEN="$(node scripts/mint-dev-token.mjs support)"; cd sample-apps && ./mvnw -pl support-app spring-boot:run)
+   ```
+4. In another terminal, install Playwright's Chromium binary once if needed (`cd frontend && npx playwright install chromium`), then run Playwright (reuses Vite on `http://localhost:5173`, or starts it if stopped):
    ```bash
    cd frontend
    npm run test:e2e
    ```
-3. When finished, stop the E2E backend and restart your normal dev backend (`./mvnw spring-boot:run -Dspring-boot.run.profiles=dev`). Test rows remain inside `eventripple_e2e` only.
+   *(For an isolated Compose project or non-default ports, pass `E2E_MYSQL_CONTAINER`, `E2E_BACKEND_URL`, `E2E_BASE_URL`, `E2E_BILLING_URL`, `E2E_CRM_URL`, `E2E_SUPPORT_URL`, and start Vite with `FRONTEND_PORT=<port> VITE_API_PROXY_TARGET=<backend-url> npm run dev`.)*
+5. When finished, stop the E2E processes and restart your normal dev backend and sample apps. Test rows remain inside the `_e2e` databases only.
 
 ## Check health
 
@@ -224,12 +255,12 @@ cd backend
 
 Docker must be running so Testcontainers can start `mysql:8.4.13.1` and `rabbitmq:4.4.2-management`.
 
-## CI (13 Checks: Jenkins, SonarQube, GitHub Actions)
+## CI (14 Checks: Jenkins, SonarQube, GitHub Actions)
 
 All CI configuration and shared check scripts live under `ci/`. See [ci/README.md](ci/README.md) for local commands, report URLs, and how to fix each failure.
 
-- **Total unique checks:** **13**
-  - **11** run in local Jenkins ([ci/Jenkinsfile](ci/Jenkinsfile))
+- **Total unique checks:** **14**
+  - **12** run in local Jenkins ([ci/Jenkinsfile](ci/Jenkinsfile))
   - **6** run as GitHub Actions workflows (`.github/workflows/` — required at repo root by GitHub)
   - **13** shared shell scripts live in `ci/scripts/` (PR title uses a GitHub Action directly)
 
@@ -290,31 +321,37 @@ See [docs/deployment-plan.md](docs/deployment-plan.md) for the AWS deployment, m
 
 `sample-apps/` is a Maven multi-module project containing `producer-core` (shared transactional outbox, record API, aggregator client, and Flyway `V1__create_producer_tables.sql`) plus three thin Spring Boot apps (`billing-app`, `crm-app`, `support-app`) running on `127.0.0.1` (`8091`, `8092`, `8093`). Each app ignores the backend's `SERVER_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD` from `.env` and uses app-specific environment variables (`BILLING_*`, `CRM_*`, `SUPPORT_*`).
 
-### 1. Add sample passwords and tokens to `.env` (without printing secrets)
+### 1. Set sample passwords and tokens in `.env` (without printing secrets)
+
+`.env.example` already includes placeholder entries for `BILLING_DB_PASSWORD`, `CRM_DB_PASSWORD`, `SUPPORT_DB_PASSWORD`, and `*_SERVICE_TOKEN`. **Replace** those placeholder values in `.env` (do not append duplicate lines):
 
 ```bash
-# Append DB passwords generated with openssl (silent — nothing printed to stdout)
-printf 'BILLING_DB_PASSWORD=%s\nCRM_DB_PASSWORD=%s\nSUPPORT_DB_PASSWORD=%s\n' \
-  "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" >> .env
+# Generate 3 DB passwords silently with openssl (paste/substitute into .env)
+openssl rand -hex 16
+openssl rand -hex 16
+openssl rand -hex 16
 
-# Mint 24h service tokens (JWT_TTL_SECONDS default is 86400) and append silently
+# Mint 24h service tokens (JWT_TTL_SECONDS default is 86400) after setting JWT_SECRET
 (
   set -a; source .env; set +a
-  printf 'BILLING_SERVICE_TOKEN=%s\nCRM_SERVICE_TOKEN=%s\nSUPPORT_SERVICE_TOKEN=%s\n' \
-    "$(node scripts/mint-dev-token.mjs billing)" \
-    "$(node scripts/mint-dev-token.mjs crm)" \
-    "$(node scripts/mint-dev-token.mjs support)" >> .env
+  node scripts/mint-dev-token.mjs billing
+  node scripts/mint-dev-token.mjs crm
+  node scripts/mint-dev-token.mjs support
 )
 ```
+
+*(For automated setups or CI, update those keys in place rather than printing tokens to shared logs.)*
 
 **Token lifetime & renewal:** `scripts/mint-dev-token.mjs` mints HS256 tokens valid for **24 hours** (`JWT_TTL_SECONDS=86400` by default). If a token expires, EventRipple returns `401`; the producer **keeps retrying indefinitely** at capped backoff (up to 60s) and logs a clear warning — no rows are marked `FAILED` or lost. To renew a token, re-mint it silently (e.g. replace `BILLING_SERVICE_TOKEN` in `.env` with a fresh `JWT_TTL_SECONDS=86400 node scripts/mint-dev-token.mjs billing`) and restart that producer instance; queued outbox rows deliver with their original stable `event_id` and deduplicate automatically.
 
 ### 2. Create the 3 MySQL schemas and scoped users (keeps existing volume)
 
+*(If your Compose project name is not `eventripple`, set `MYSQL_CONTAINER=<project>-mysql-1`.)*
+
 ```bash
 (
   set -a; source .env; set +a
-  ./scripts/create-sample-schemas.sh
+  MYSQL_CONTAINER="${MYSQL_CONTAINER:-eventripple-mysql-1}" ./scripts/create-sample-schemas.sh
 )
 ```
 

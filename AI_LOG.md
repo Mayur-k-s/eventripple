@@ -775,6 +775,21 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Idempotency Audit, Fresh-Clone E2E Verification & Doc Fixes (29 Dec 2026)
+
+- **Goal & what was asked:** Audit all 5 idempotency cases with exact test proof (no new features), verify a fresh clone of `3712c48` following `README.md` including all 4 E2E databases on an isolated Compose project without touching dev data, fix README gaps, update and commit `docs/frontend-status.md`, and commit locally without pushing.
+- **What was built / fixed:**
+  - Tests: `EventIngestIntegrationTest.sequentialDuplicateWithSameIdReturnsExistingEventIdAndKeepsFirstPayload` (explicit-id sequential duplicate); `SlackNotificationIntegrationTest` assertion verifying `sendNextDue()` returns `false` after `SENT` and WireMock receives exactly `1` POST.
+  - Configurable isolated E2E ports: `frontend/vite.config.ts` (`FRONTEND_PORT`, default `5173`), `frontend/e2e/full-az.spec.ts` (`E2E_BASE_URL`, `E2E_BILLING_URL`, `E2E_CRM_URL`, `E2E_SUPPORT_URL`).
+  - Docs: updated `README.md` (all 4 E2E DBs + `MYSQL_CONTAINER`, all 8 Playwright specs, sample template seeding step, isolated port vars, replace-not-append `.env` guidance, CI count corrected from `13`/`11` to `14`/`12`) and `docs/frontend-status.md` (updated to current state based on `3712c48`).
+- **How it was verified (real outputs):**
+  - `EventIngestIntegrationTest` (`12/12`) + `SlackNotificationIntegrationTest` (`4/4`): `16/16` passed (`BUILD SUCCESS`, `52.566 s`).
+  - Fresh clone of `3712c48` in `/tmp/eventripple-fresh-check` with isolated Compose project `eventripple-fresh` (`3310`, `5674`, `15674`), backend `8089`, sample apps `8191–8193`, Vite `5179`, all 4 `_e2e` databases created and templates seeded: `backend` packaged (`4.152 s`), `sample-apps` packaged (`3.554 s`), `npm ci` (`5s`, 0 vulnerabilities), Playwright E2E `10 passed (36.2s)` (`retries: 0`). Isolated stack and temp dir removed afterwards; all 5 dev ports stayed healthy.
+- **Issues found & noted:** `node_modules/.vite/vitest/` cache files are tracked in git (visible in fresh clone); left untracked/unchanged to avoid unrelated deletions.
+- **Still pending:** Push/merge to remote (not run per instruction), real Slack webhook URL test, optional AWS deployment.
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).

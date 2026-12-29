@@ -350,6 +350,44 @@ class EventIngestIntegrationTest {
     }
 
     @Test
+    void sequentialDuplicateWithSameIdReturnsExistingEventIdAndKeepsFirstPayload() throws Exception {
+        String first = """
+                {
+                  "id": "evt-seq-1",
+                  "source": "billing",
+                  "type": "invoice.created",
+                  "occurredAt": "2026-12-25T10:00:00Z",
+                  "actor": "Asha",
+                  "subject": "INV-SEQ-1"
+                }
+                """;
+        String second = """
+                {
+                  "id": "evt-seq-1",
+                  "source": "billing",
+                  "type": "invoice.created",
+                  "occurredAt": "2026-12-25T10:00:00Z",
+                  "actor": "DifferentActor",
+                  "subject": "INV-SEQ-1"
+                }
+                """;
+
+        HttpResponse<String> r1 = post("/api/events", first);
+        HttpResponse<String> r2 = post("/api/events", second);
+
+        assertThat(r1.statusCode()).isEqualTo(202);
+        assertThat(r2.statusCode()).isEqualTo(202);
+        long id1 = jsonMapper.readTree(r1.body()).get("eventId").asLong();
+        long id2 = jsonMapper.readTree(r2.body()).get("eventId").asLong();
+        assertThat(id1).isEqualTo(id2);
+        assertThat(count("activity_event")).isEqualTo(1);
+        assertThat(count("outbox")).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT actor FROM activity_event WHERE id = ?", String.class, id1))
+                .isEqualTo("Asha");
+    }
+
+    @Test
     void failedOutboxInsertRollsBackActivityEvent() throws Exception {
         doThrow(new RuntimeException("Simulated outbox failure"))
                 .when(outboxRepository).saveAndFlush(any());
