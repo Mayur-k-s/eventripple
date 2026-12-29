@@ -3,6 +3,8 @@ import type {
   ApiErrorBody,
   EventAcceptedResponse,
   EventRequest,
+  FailedEventResponse,
+  FailedEventStatus,
   FeedFacetsResponse,
   FeedFilterParams,
   FeedItemResponse,
@@ -13,6 +15,7 @@ import type {
   FeedUpdatesParams,
   FeedUpdatesResponse,
   PageResponse,
+  ReplayFailedEventResponse,
   TemplateDraftPreviewRequest,
   TemplatePreviewResponse,
 } from "./types";
@@ -237,6 +240,30 @@ export const apiClient = {
     return requestJson<EventAcceptedResponse>(token, "/api/events/test", {
       method: "POST",
       body: payload,
+    });
+  },
+
+  listFailedEvents(
+    token: string,
+    params: { status?: FailedEventStatus; page?: number; size?: number } = {},
+    signal?: AbortSignal,
+  ): Promise<PageResponse<FailedEventResponse>> {
+    return requestJson<PageResponse<FailedEventResponse>>(token, "/api/failed-events", {
+      params: {
+        status: params.status,
+        page: params.page ?? 0,
+        size: params.size ?? 20,
+      },
+      signal,
+    });
+  },
+
+  replayFailedEvent(
+    token: string,
+    id: number,
+  ): Promise<ReplayFailedEventResponse> {
+    return requestJson<ReplayFailedEventResponse>(token, `/api/failed-events/${id}/replay`, {
+      method: "POST",
     });
   },
 

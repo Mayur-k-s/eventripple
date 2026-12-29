@@ -17,6 +17,8 @@ import com.eventripple.activityfeed.template.render.TemplateRenderer;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +27,10 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 @Service
 public class FailedEventService {
@@ -121,13 +127,41 @@ public class FailedEventService {
         Page<FailedEvent> result = (status == null)
                 ? failedEventRepository.findAllByOrderByFailedAtDescIdDesc(pageable)
                 : failedEventRepository.findByStatusOrderByFailedAtDescIdDesc(status, pageable);
+        List<FailedEvent> rows = result.getContent();
+        Map<Long, Integer> attemptsByEventId = loadAttemptsByEventId(rows);
         return new PageResponse<>(
-                result.getContent().stream().map(mapper::toResponse).toList(),
+                rows.stream()
+                        .map(row -> mapper.toResponse(
+                                row,
+                                row.getEventId() == null ? null : attemptsByEventId.get(row.getEventId())
+                        ))
+                        .toList(),
                 result.getNumber(),
                 result.getSize(),
                 result.getTotalElements(),
                 result.getTotalPages()
         );
+    }
+
+    private Map<Long, Integer> loadAttemptsByEventId(List<FailedEvent> rows) {
+        List<Long> eventIds = rows.stream()
+                .map(FailedEvent::getEventId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (eventIds.isEmpty()) {
+            return Map.of();
+        }
+        NamedParameterJdbcTemplate namedJdbc = new NamedParameterJdbcTemplate(jdbcTemplate);
+        Map<Long, Integer> attemptsById = new HashMap<>();
+        namedJdbc.query(
+                "SELECT id, attempts FROM activity_event WHERE id IN (:ids)",
+                new MapSqlParameterSource("ids", eventIds),
+                rs -> {
+                    attemptsById.put(rs.getLong("id"), rs.getInt("attempts"));
+                }
+        );
+        return attemptsById;
     }
 
     /**

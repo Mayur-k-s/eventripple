@@ -121,6 +121,7 @@ class FailedEventIntegrationTest {
         JsonNode listBody = jsonMapper.readTree(listRes.body());
         assertThat(listBody.get("items")).hasSize(1);
         assertThat(listBody.get("items").get(0).has("payload")).isFalse();
+        assertThat(listBody.get("items").get(0).get("attempts").asInt()).isEqualTo(4);
 
         // Security rules: 401 unauth, 403 user, 403 service, 202 admin.
         assertThat(sendPost("/api/failed-events/" + failedEventId + "/replay", null).statusCode()).isEqualTo(401);
@@ -235,10 +236,15 @@ class FailedEventIntegrationTest {
         HttpResponse<String> replayBroken = sendPost("/api/failed-events/" + brokenId + "/replay", TestJwtHelper.adminToken());
         assertThat(replayBroken.statusCode()).isEqualTo(409);
 
-        // Confirm broken message payload is NOT exposed in GET /api/failed-events.
+        // Confirm broken message payload is NOT exposed and attempts is null in GET /api/failed-events.
         HttpResponse<String> listRes = sendGet("/api/failed-events?page=0&size=20", TestJwtHelper.adminToken());
         assertThat(listRes.statusCode()).isEqualTo(200);
         assertThat(listRes.body()).doesNotContain(brokenPayload);
+        JsonNode brokenItem = jsonMapper.readTree(listRes.body()).get("items").valueStream()
+                .filter(n -> n.get("id").asLong() == brokenId)
+                .findFirst()
+                .orElseThrow();
+        assertThat(brokenItem.get("attempts").isNull()).isTrue();
     }
 
     private long insertEvent(String source, String externalId, String type) {

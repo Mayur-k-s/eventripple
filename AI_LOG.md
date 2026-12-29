@@ -672,6 +672,20 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Phase 1: Failed Events Screen & `attempts` Field (29 Dec 2026)
+
+- **Goal & what was asked:** Build the admin-only Failed events screen (`/failed`) with status filter, pagination, failure reason, nullable `attempts` count (batch-loaded, no migration, no N+1), inline replay confirmation, broken-message handling, and `401`/`403`/`409`/network error handling. Check idempotency across replay (concurrent double replay already covered by `FailedEventIntegrationTest`).
+- **What was built:**
+  - Backend: `FailedEventResponse.java` (added nullable `Integer attempts`), `FailedEventMapper.java`, `FailedEventService.java` (single batch `NamedParameterJdbcTemplate` query `SELECT id, attempts FROM activity_event WHERE id IN (:ids)`), `FailedEventServiceTest.java`, `FailedEventIntegrationTest.java`.
+  - Frontend: `frontend/src/api/{types.ts,client.ts,client.test.ts}` (`listFailedEvents`, `replayFailedEvent`), `frontend/src/pages/FailedEventsPage.{tsx,module.css,test.tsx}`, `frontend/src/App.tsx` (wired `/failed` inside `<AdminOnlyRoute>`), `frontend/e2e/failed-events.spec.ts` (to run against `eventripple_e2e` in Phase 7).
+- **How it was verified (real outputs):**
+  - Backend `JAVA_HOME=.../temurin-25.jdk/Contents/Home ./mvnw -B clean verify org.pitest:pitest-maven:mutationCoverage`: `151/151` tests passed; JaCoCo line `97.6%` (`2072/2123`), branch `90.68%` (`671/740`); PIT `89%` (`191/214`).
+  - Frontend `npm run typecheck && npm run test:coverage && npm run build`: `18/18` test files, `121/121` tests passed; Stmts `95.03%`, Branches `90.15%`, Funcs `95.93%`, Lines `95.30%`; `vite build` succeeded.
+- **Problems and fixes:** Initial frontend coverage was `89.88%` branches (`FailedEventsPage.tsx` `87.5%`); added pagination mock order fix plus invalid timestamp / `404` / empty-`409` replay assertions to reach `90.15%` overall (`91.25%` on `FailedEventsPage.tsx`). Fixed `failed-events.spec.ts` column name from `last_error` to `failure_reason` after checking `V2__create_activity_event.sql`.
+- **Still pending:** Playwright execution of `failed-events.spec.ts` (Phase 7 against `eventripple_e2e`), Phases 2–7.
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).

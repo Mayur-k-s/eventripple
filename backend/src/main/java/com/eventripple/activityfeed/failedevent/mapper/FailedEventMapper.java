@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class FailedEventMapper {
 
-    public FailedEventResponse toResponse(FailedEvent entity) {
+    public FailedEventResponse toResponse(FailedEvent entity, Integer attempts) {
         return new FailedEventResponse(
                 entity.getId(),
                 entity.getEventId(),
@@ -16,6 +16,7 @@ public class FailedEventMapper {
                 entity.getExternalId(),
                 entity.getReason(),
                 entity.getStatus(),
+                attempts,
                 entity.getFailedAt(),
                 entity.getReplayedAt()
         );

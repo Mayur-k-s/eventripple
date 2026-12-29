@@ -15,6 +15,7 @@ public record FailedEventResponse(
         @Schema(example = "evt-inv-104") String externalId,
         @Schema(example = "IllegalStateException: Temporary failure") String reason,
         @Schema(example = "FAILED") FailedEventStatus status,
+        @Schema(example = "4", nullable = true, description = "Processing attempts from activity_event; null for broken messages") Integer attempts,
         @Schema(example = "2026-12-27T10:00:00Z") Instant failedAt,
         @Schema(nullable = true) Instant replayedAt
 ) {

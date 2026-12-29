@@ -148,3 +148,23 @@ export interface EventAcceptedResponse {
   eventId: number;
   status: EventStatus;
 }
+
+export type FailedEventStatus = "FAILED" | "REPLAYED";
+
+export interface FailedEventResponse {
+  id: number;
+  eventId: number | null;
+  source: string | null;
+  externalId: string | null;
+  reason: string;
+  status: FailedEventStatus;
+  attempts: number | null;
+  failedAt: string;
+  replayedAt: string | null;
+}
+
+export interface ReplayFailedEventResponse {
+  id: number;
+  eventId: number;
+  status: FailedEventStatus;
+}
