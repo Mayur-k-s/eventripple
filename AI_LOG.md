@@ -858,8 +858,19 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
   - `backend/.dockerignore`, `frontend/.dockerignore`, `sample-apps/.dockerignore`: exclude `.env`, `target/`, `node_modules/`, etc.
   - `docker-compose.yml`: wires all services under `--profile full` with `depends_on: condition: service_healthy`, `127.0.0.1` bindings, and `*_AGGREGATOR_URL=http://nginx:80`.
   - `docs/deployment-plan.md`: documented start, stop, logs, update, and rollback commands (AWS section preserved).
-- **How it was verified:** Fresh-clone Compose test pending/in progress (results to be appended after verification).
-- **Still pending:** Do not merge until approved; Part B (cloud deployment) awaits MySQL provider choice (`Aiven Developer $5/mo`, `TiDB Cloud Starter`, or `Oracle Cloud Always Free`) and CloudAMQP broker test.
+- **How it was verified (real fresh-clone output from `/tmp/eventripple-part-a-clone`, project `eventripple-stack`, ports `8088`, `8291–8293`):**
+  - `docker compose --env-file .env.example --profile full config -q` → `compose config OK`
+  - `SPA root=200 deep-link=/login:200`
+  - `health=200 UP`
+  - `dashboard admin login=200 role=ADMIN`
+  - `SSE stream=200 Content-Type=text/event-stream X-Accel-Buffering=no`
+  - `sample billing register=201 post=201 outbox=SENT (STACK-INV-1)`
+  - `sample crm register=201 post=201 outbox=SENT (STACK-DEAL-1)`
+  - `sample support register=201 post=201 outbox=SENT (STACK-TKT-1)`
+  - `dashboard feed billing STACK-INV-1: count=1`, `crm STACK-DEAL-1: count=1`, `support STACK-TKT-1: count=1`
+  - Gitleaks: `56 commits scanned`, `no leaks found`.
+  - Isolated stack torn down (`down -v`) and temp clone deleted; dev data/containers untouched.
+- **Still pending:** Do not merge `feat/local-compose-deploy` until approved; Part B (cloud deployment) awaits MySQL provider choice (`Aiven Developer $5/mo`, `TiDB Cloud Starter`, or `Oracle Cloud Always Free`) and CloudAMQP broker test.
 
 ---
 
