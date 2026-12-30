@@ -39,11 +39,15 @@ curl -N http://127.0.0.1:8082/api/feed/stream -H "Authorization: Bearer ${USER_T
 3. Scale RDS instance class; add a **read replica** only when history queries saturate the primary after indexing/partition pruning are verified with `EXPLAIN ANALYZE`.
 4. Archive old monthly `feed_item` partitions when retention policy requires it.
 
-## Free-tier cloud deployment (Vercel + Render + Oracle Cloud MySQL + CloudAMQP)
+## Free-tier cloud deployment (Vercel + Render + Filess.io MySQL + CloudAMQP)
 
-This topology deploys the **React dashboard** on Vercel and the **Spring Boot backend** on Render (`prod` profile), backed by **Oracle Cloud Always Free MySQL HeatWave** and **CloudAMQP Little Lemur (Free)**. The three sample apps (`billing`, `crm`, `support`) are **not** hosted in the cloud; they run locally on your laptop and push events to the Render backend over HTTPS.
+This topology deploys the **React dashboard** on Vercel and the **Spring Boot backend** on Render (`prod` profile), backed by **Filess.io MySQL 8.4 (Free)** and **CloudAMQP Little Lemur (Free)**. The three sample apps (`billing`, `crm`, `support`) are **not** hosted in the cloud; they run locally on your laptop and push events to the Render backend over HTTPS.
 
-> **Why Oracle Cloud instead of Aiven:** Aiven retired its free MySQL tier (new free instances stopped in Nov 2026; existing free instances deleted 21 Dec 2026; cheapest paid MySQL plan is \$5/mo). Oracle Cloud Always Free MySQL HeatWave provides native MySQL 8.x with 50 GB storage, which supports `FOR UPDATE SKIP LOCKED`, `GET_LOCK`, and monthly `REORGANIZE PARTITION` unchanged.
+> **Database selection notes (verified live):**
+> - **Aiven free MySQL** was retired (new free instances stopped Nov 2026; existing deleted 21 Dec 2026; cheapest paid MySQL is \$5/mo).
+> - **Oracle Cloud Always Free MySQL HeatWave** requires card verification and sits in a private VCN subnet with no direct public IP.
+> - **TiDB Cloud Starter** (`8.0.11-TiDB-v8.5.3-serverless`) was probed live: TLS `VERIFY_IDENTITY`, `GET_LOCK`, and `ON DUPLICATE KEY UPDATE` passed, but **7 of 9 Flyway migrations (`V2`–`V6`, `V8`, `V9`) failed** with `SQLSTATE=42000` on `DEFAULT (UTC_TIMESTAMP(3))`, and `FOR UPDATE SKIP LOCKED` is unsupported.
+> - **Filess.io MySQL (`8.4.13-13`)** passed every live check below with zero migration or code changes (no credit card required).
 
 ### CloudAMQP broker compatibility (verified live)
 Tested live against a free **CloudAMQP Little Lemur** instance (`RabbitMQ 4.4.1`, TLS on `amqps://`, non-default virtual host, verified via Management HTTP API) using the exact queue arguments declared by `RabbitConfig`:
@@ -52,13 +56,24 @@ Tested live against a free **CloudAMQP Little Lemur** instance (`RabbitMQ 4.4.1`
 - Simulated consumer crash (closing the channel without acking) incremented `x-delivery-count` (`null -> 1 -> 2 -> 3 -> 4 -> 5`) and dead-lettered to `dlq` on delivery 6.
 - Temporary probe queues/exchanges were deleted after testing.
 
+### Filess.io MySQL compatibility (verified live)
+Tested live against a free **Filess.io MySQL `8.4.13-13`** instance (no credentials printed or committed; all probe tables dropped afterward):
+- `sslMode=VERIFY_IDENTITY`: passed (`TLS_VERIFY_IDENTITY=true`).
+- Connection limits reported: `@@max_connections=500`, `@@max_user_connections=5` (so `DB_POOL_MAX_SIZE` is set to `4` in `render.yaml` to leave 1 spare slot).
+- All 9 Flyway migrations (`V1`–`V9`) applied verbatim.
+- `GET_LOCK(?, 0)` / `RELEASE_LOCK(?)`: passed (`1` / `1`).
+- `ALTER TABLE feed_item REORGANIZE PARTITION p_future INTO (...)`: passed (`PARTITIONS_COUNT=8`, `HAS_P2027_03=true`).
+- `INSERT ... ON DUPLICATE KEY UPDATE`: passed.
+- Two-connection `FOR UPDATE SKIP LOCKED`: passed (`SKIP_LOCKED_OK=true`, `439 ms`).
+- Cleanup: `TABLES_LEFT_AFTER_CLEANUP=0`.
+
 ### Free-tier limits and caveats
 | Service | Plan | Key limits & caveats |
 | --- | --- | --- |
-| **Render** | Free Web Service | `512 MB` RAM, ~0.1 shared CPU, **sleeps after 15 min idle** (~1 min cold start on next request), 750 free instance-hours/month, ephemeral filesystem. JVM flags in `backend/Dockerfile` (`MaxRAMPercentage=65.0`, `MaxMetaspaceSize=160m`, `Xss256k`) and HikariCP `max=5` keep memory within `512 MB`. |
+| **Render** | Free Web Service | `512 MB` RAM, ~0.1 shared CPU, **sleeps after 15 min idle** (~1 min cold start on next request), 750 free instance-hours/month, ephemeral filesystem. JVM flags in `backend/Dockerfile` (`MaxRAMPercentage=65.0`, `MaxMetaspaceSize=160m`, `Xss256k`) and HikariCP `max=4` keep memory within `512 MB`. |
 | **Vercel** | Hobby (Free) | 100 GB/month Fast Data Transfer, SPA catch-all rewrite in `frontend/vercel.json`, 30-day deployment retention. |
 | **CloudAMQP** | Little Lemur (Free) | Shared multi-tenant RabbitMQ `4.4.1` isolated by virtual host, max 100 queues, 10,000 queued messages, 2M messages/month. Requires TLS (`5671`) and your assigned virtual host. |
-| **Oracle Cloud** | Always Free MySQL HeatWave | Native MySQL, 50 GB storage. Requires a credit card for signup verification. **Network caveat:** HeatWave DB systems sit inside a private VCN subnet by default; Render needs either a public endpoint or a tiny Always Free `VM.Standard.E2.1.Micro` relay/proxy exposing `3306` with TLS and strict security-list rules. |
+| **Filess.io** | Free MySQL `8.4.13-13` | `10 MB` storage per database, **max 5 simultaneous user connections** (`DB_POOL_MAX_SIZE=4`), weekly backups, public TLS endpoint (`VERIFY_IDENTITY`). Note: `10 MB` fills quickly — keep retention tight and avoid large seed scripts on the free cloud DB. |
 
 > **SSE on Render Free:** `frontend/src/api/client.ts` connects `/api/feed/stream` directly to `VITE_API_BASE_URL` (the Render URL) using `fetch()` with the `Authorization: Bearer` header. `SSE_MAX_CONNECTIONS` is lowered to `50` in `prod` to protect the `512 MB` container. When Render sleeps after 15 min idle, active SSE streams drop and reconnect automatically once the service wakes up.
 
@@ -68,13 +83,13 @@ Tested live against a free **CloudAMQP Little Lemur** instance (`RabbitMQ 4.4.1`
 | Variable | Secret? | Default in `render.yaml` / `prod` | Notes |
 | --- | --- | --- | --- |
 | `SPRING_PROFILES_ACTIVE` | Non-secret | `prod` | Activates TLS, small Hikari pool, `show-details: never`, Swagger disabled. |
-| `DB_HOST` | Non-secret | _(enter manually)_ | Oracle Cloud MySQL endpoint hostname (or proxy VM hostname). |
-| `DB_PORT` | Non-secret | `3306` | MySQL TCP port. |
-| `DB_NAME` | Non-secret | _(enter manually)_ | Database schema name (e.g. `eventripple`). |
-| `DB_USER` | Non-secret | _(enter manually)_ | Application DB username. |
-| `DB_PASSWORD` | **Secret** | _(enter manually)_ | Application DB password. |
-| `DB_SSL_MODE` | Non-secret | `VERIFY_IDENTITY` | Strict MySQL TLS hostname + cert verification. |
-| `DB_POOL_MAX_SIZE` | Non-secret | `5` | Sized for Render `512 MB`. |
+| `DB_HOST` | Non-secret | _(enter manually)_ | Filess.io MySQL hostname. |
+| `DB_PORT` | Non-secret | _(enter manually)_ | Filess.io MySQL port (often non-`3306`). |
+| `DB_NAME` | Non-secret | _(enter manually)_ | Filess.io database name. |
+| `DB_USER` | Non-secret | _(enter manually)_ | Filess.io database username. |
+| `DB_PASSWORD` | **Secret** | _(enter manually)_ | Filess.io database password. |
+| `DB_SSL_MODE` | Non-secret | `VERIFY_IDENTITY` | Strict MySQL TLS hostname + cert verification (verified on Filess.io). |
+| `DB_POOL_MAX_SIZE` | Non-secret | `4` | Leaves 1 spare slot under Filess.io's `max_user_connections=5` and fits `512 MB`. |
 | `DB_POOL_MIN_IDLE` | Non-secret | `1` | Keeps idle DB connections minimal. |
 | `RABBITMQ_HOST` | Non-secret | _(enter manually)_ | CloudAMQP hostname (without `amqps://`). |
 | `RABBITMQ_PORT` | Non-secret | `5671` | AMQPS TLS port. |
@@ -100,9 +115,8 @@ Tested live against a free **CloudAMQP Little Lemur** instance (`RabbitMQ 4.4.1`
 | `VITE_API_BASE_URL` | Non-secret | `https://<render-service>.onrender.com` | Public backend URL (no trailing slash). Used for both REST API calls and direct `/api/feed/stream` SSE connections. |
 
 ### Step-by-step setup
-1. **Oracle Cloud MySQL HeatWave:**
-   - Provision an Always Free MySQL HeatWave DB system, create schema `eventripple` and an app user with privileges on `eventripple`.
-   - Ensure the DB is reachable from Render over TLS on port `3306` (either via a public endpoint or an Always Free `VM.Standard.E2.1.Micro` proxy VM inside the VCN with TLS passthrough).
+1. **Filess.io MySQL:**
+   - Create a free **MySQL 8.4** database (already verified compatible above). Note the host, port, database name, username, and password privately.
 2. **CloudAMQP:**
    - Create a free **Little Lemur** instance (already verified compatible above). Note the host, port `5671`, virtual host, username, and password privately.
 3. **Render (backend):**
@@ -120,7 +134,7 @@ Tested live against a free **CloudAMQP Little Lemur** instance (`RabbitMQ 4.4.1`
 ### Rollback (Render + Vercel)
 - **Render:** Open the service → **Events / Deploys** → pick the previous healthy deploy → **Rollback to this deploy**. Because Flyway migrations are kept backward compatible (expand-then-contract), the prior image continues running safely against the current schema.
 - **Vercel:** Open the project → **Deployments** → pick the previous working deployment → **Instant Rollback** (or **Promote to Production**).
-- **Database:** Never run destructive down-migrations automatically; fix forward with a new migration or restore from Oracle Cloud backup if data corruption occurred.
+- **Database:** Never run destructive down-migrations automatically; fix forward with a new migration or restore from Filess.io weekly backup if data corruption occurred.
 
 ### Connecting laptop sample apps to the cloud backend
 Keep the three sample apps (`billing`, `crm`, `support`) on your laptop and point them at your Render HTTPS URL using a `SERVICE` JWT signed with the **same `JWT_SECRET`** configured on Render (never save that secret or token in the repo).

@@ -14,7 +14,7 @@ services:
       - key: DB_SSL_MODE
         value: VERIFY_IDENTITY
       - key: DB_POOL_MAX_SIZE
-        value: "5"
+        value: "4"
       - key: DB_POOL_MIN_IDLE
         value: "1"
       - key: RABBITMQ_PORT
@@ -34,7 +34,7 @@ services:
       - key: DB_HOST
         sync: false
       - key: DB_PORT
-        value: "3306"
+        sync: false
       - key: DB_NAME
         sync: false
       - key: DB_USER

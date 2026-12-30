@@ -881,6 +881,18 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Cloud Database Live Probes: TiDB Cloud Starter vs Filess.io — Branch `feat/cloud-deploy` (31 Dec 2026)
+
+- **Goal & what was asked:** Evaluate and live-probe no-credit-card managed MySQL options after user declined Oracle Cloud signup (Aiven discontinued free MySQL on 21 Dec 2026; \$5/mo Developer plan remains).
+- **Live probe results (temp Java 25 scripts deleted immediately; zero credentials printed or committed):**
+  - **TiDB Cloud Starter (`8.0.11-TiDB-v8.5.3-serverless`):** `CONNECTED_TLS_VERIFY_IDENTITY=true`, `GET_LOCK_OK=1`, `RELEASE_LOCK_OK=1`, `ON_DUPLICATE_KEY_OK=true`, **7/9 Flyway migrations failed** (`V2`–`V6`, `V8`, `V9`) with `SQLSTATE=42000` on `DEFAULT (UTC_TIMESTAMP(3))`; `FOR UPDATE SKIP LOCKED` is also unsupported per TiDB docs. Temp probe DB dropped cleanly. Not usable without rewriting applied migrations.
+  - **Filess.io MySQL (`8.4.13-13`):** `TLS_VERIFY_IDENTITY=true`, `MAX_CONN=500`, `MAX_USER_CONN=5`, `MIGRATION_OK=V1` through `V9` verbatim, `GET_LOCK_OK=1`, `RELEASE_LOCK_OK=1`, `REORGANIZE_PARTITION_OK=true` (`PARTITIONS_COUNT=8`, `HAS_P2027_03=true`), `ON_DUPLICATE_KEY_OK=true`, 2-connection `SKIP_LOCKED_OK=true` (`439 ms`), `TABLES_LEFT_AFTER_CLEANUP=0`.
+- **Changes of plan:** Before: Oracle Cloud Always Free MySQL HeatWave (`DB_POOL_MAX_SIZE=5`, `DB_PORT=3306`). After: Filess.io MySQL `8.4.13-13` (`DB_POOL_MAX_SIZE=4` to stay under `max_user_connections=5`, `DB_PORT` set to `sync: false`). Why: zero credit card, strict TLS `VERIFY_IDENTITY`, and 100% compatibility with unchanged `V1`–`V9` migrations and `SKIP LOCKED`.
+- **Files updated:** `render.yaml`, `docs/deployment-plan.md`, `AI_LOG.md`.
+- **Still pending:** Push `feat/cloud-deploy`, deploy Render Blueprint and Vercel frontend, close CORS loop, and run live cloud proof checks.
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).
