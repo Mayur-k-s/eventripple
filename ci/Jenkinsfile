@@ -5,6 +5,10 @@ pipeline {
         disableConcurrentBuilds()
     }
 
+    triggers {
+        githubPush()
+    }
+
     environment {
         JAVA_HOME = "${env.JAVA_25_HOME ?: '/opt/java/openjdk-25'}"
         PATH = "${env.JAVA_HOME}/bin:${env.PATH}"

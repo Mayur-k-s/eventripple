@@ -159,3 +159,27 @@ In the PIT report, green lines mean a mutated line was caught (**killed**) by yo
 - **GitHub Actions workflows** have been linted locally with `actionlint`, and shared scripts have been run locally, but none of the 6 workflows have executed on GitHub yet because commits have not been pushed.
 - **Jenkins Build `#7`** using the new `ci/Jenkinsfile` (including `Frontend Checks`) and `ci/scripts/*` paths has **not yet run**.
 - **Open SonarQube items (4):** `java:S4502` (`SecurityConfig.java:50`), `java:S2077` (`PartitionMaintenanceJob.java:89`, `OutboxRelay.java:141`), and `java:S9352` (`NotificationSender.java:39`) were verified in code as false positives but left unmarked in SonarQube awaiting approval.
+
+## GitHub webhook via smee.io (auto-trigger on push to `main`)
+
+Jenkins stays bound strictly to `127.0.0.1:8085`. A pinned `smee` container (`node:22.20.0-bookworm-slim` + `smee-client@5.0.0`) connects outbound to your private `smee.io` channel and relays push payloads internally to `http://jenkins:8080/github-webhook/`.
+
+1. **Create a smee channel:** open https://smee.io → **Start a new channel**, copy the URL into `ci/.env.smee` (gitignored; see `ci/.env.smee.example`):
+   ```text
+   SMEE_URL=https://smee.io/<your-private-channel>
+   ```
+2. **Add the GitHub webhook:** `Mayur-k-s/eventripple` → **Settings → Webhooks → Add webhook** with Payload URL = your `smee.io` URL, Content type = `application/json`, *Just the push event*, Active = checked.
+3. **Update the Jenkins job once:** in `http://127.0.0.1:8085/job/eventripple/configure`, change **Repository URL** from `/workspace/eventripple` to `https://github.com/Mayur-k-s/eventripple.git` (`*/main`, Script Path `ci/Jenkinsfile`, no shallow clone) and check **GitHub hook trigger for GITScm polling**. Save.
+4. **Start/recreate `jenkins` and `smee`:**
+   ```bash
+   docker compose -f ci/docker-compose.ci.yml up -d --build jenkins smee
+   ```
+5. **Run one build:** click **Build Now** once so `triggers { githubPush() }` in `ci/Jenkinsfile` registers.
+
+**Note:** `SMEE_URL` is read from env inside Node (`relay.mjs`) and never passed on CLI arguments or logged. Standard `GitHubPushTrigger` matches the repository URL and triggers a real `git fetch` from GitHub without exposing Jenkins login/UI; keep `SMEE_URL` private to prevent spam triggers.
+
+### Roll back to local repo checkout
+
+1. Stop the relay: `docker compose -f ci/docker-compose.ci.yml stop smee`
+2. In `http://127.0.0.1:8085/job/eventripple/configure`, set **Repository URL** back to `/workspace/eventripple` (the read-only mount and `ALLOW_LOCAL_CHECKOUT=true` remain in `ci/docker-compose.ci.yml`) and uncheck **GitHub hook trigger for GITScm polling**. Save.
+3. *(If needed)* restore the backed-up `eventripple-config.xml` or `jenkins-home.tar.gz` volume archive.

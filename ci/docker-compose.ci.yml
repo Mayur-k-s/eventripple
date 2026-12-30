@@ -53,6 +53,21 @@ services:
       retries: 24
       start_period: 30s
 
+  smee:
+    build:
+      context: ..
+      dockerfile: ci/smee.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      jenkins:
+        condition: service_healthy
+    env_file:
+      - path: ./.env.smee
+        required: false
+    environment:
+      SMEE_TARGET: http://jenkins:8080/github-webhook/
+    mem_limit: 128m
+
 volumes:
   sonar-data:
   sonar-extensions:
