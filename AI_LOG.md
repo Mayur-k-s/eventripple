@@ -847,6 +847,22 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Local One-Command Docker Compose Deployment — Branch `feat/local-compose-deploy` (30 Dec 2026)
+
+- **Goal & what was asked:** Make the full EventRipple stack (React dashboard via Nginx with unbuffered SSE, 2 backend instances, MySQL, RabbitMQ, and 3 sample apps from one shared Dockerfile with isolated databases) deploy with one Docker Compose command using `.env` secrets, healthchecks, `127.0.0.1` ports, and a separate project name so dev data is untouched; verify from a fresh clone on a branch without merging.
+- **What was built:**
+  - `frontend/Dockerfile`: multi-stage `node:22.20.0-bookworm-slim` → `nginx:1.28-alpine` serving built SPA with readiness healthcheck.
+  - `nginx/nginx.conf`: added MIME types, static SPA root + `try_files $uri $uri/ /index.html`, `/api/` and `/actuator/` proxies, keeping `/api/feed/stream` unbuffered SSE and `/api/events` rate limited (`100r/s`, `429`).
+  - `sample-apps/Dockerfile`: shared multi-stage Dockerfile (`APP_MODULE`, `HEALTH_PORT`, non-root user, `/actuator/health` healthcheck).
+  - `scripts/mysql-init/01-sample-schemas.sh`: creates `sample_billing`, `sample_crm`, `sample_support` and scoped users on a fresh empty MySQL volume.
+  - `backend/.dockerignore`, `frontend/.dockerignore`, `sample-apps/.dockerignore`: exclude `.env`, `target/`, `node_modules/`, etc.
+  - `docker-compose.yml`: wires all services under `--profile full` with `depends_on: condition: service_healthy`, `127.0.0.1` bindings, and `*_AGGREGATOR_URL=http://nginx:80`.
+  - `docs/deployment-plan.md`: documented start, stop, logs, update, and rollback commands (AWS section preserved).
+- **How it was verified:** Fresh-clone Compose test pending/in progress (results to be appended after verification).
+- **Still pending:** Do not merge until approved; Part B (cloud deployment) awaits MySQL provider choice (`Aiven Developer $5/mo`, `TiDB Cloud Starter`, or `Oracle Cloud Always Free`) and CloudAMQP broker test.
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).

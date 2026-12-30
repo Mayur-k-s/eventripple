@@ -1,18 +1,65 @@
 # EventRipple Deployment Plan
 
-## Local multi-instance stack
-Run two backend instances (`app1`, `app2`) behind Nginx (with SSE buffering disabled on `/api/feed/stream` and a 100 req/s rate limit on `/api/events`) without affecting existing MySQL/RabbitMQ volumes:
+## Local full-stack Docker Compose (one command, isolated from dev)
 
+Runs MySQL, RabbitMQ, two backend instances (`app1`, `app2`), Nginx serving the built React dashboard and proxying `/api/` + unbuffered SSE (`/api/feed/stream`) + rate-limited `/api/events`, and all three sample apps (`billing-app`, `crm-app`, `support-app`) built from the shared [sample-apps/Dockerfile](../sample-apps/Dockerfile). All published ports bind strictly to `127.0.0.1`.
+
+### Prerequisites
+Copy `.env.example` to `.env` and fill in passwords/secrets (never commit `.env`):
+- `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `JWT_SECRET` (≥ 32 bytes)
+- `BILLING_DB_PASSWORD`, `CRM_DB_PASSWORD`, `SUPPORT_DB_PASSWORD` *(use URL/SQL-safe alphanumeric/hex values; [scripts/mysql-init/01-sample-schemas.sh](../scripts/mysql-init/01-sample-schemas.sh) creates the three sample schemas and scoped users on a fresh empty MySQL volume)*
+- `BILLING_SERVICE_TOKEN`, `CRM_SERVICE_TOKEN`, `SUPPORT_SERVICE_TOKEN` *(mint with `node scripts/mint-dev-token.mjs <billing|crm|support>`)*
+- `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_NAME`, `ADMIN_BOOTSTRAP_PASSWORD` *(optional, creates the first dashboard `ADMIN` account with no default password)*
+- Override `DB_PORT`, `RABBITMQ_PORT`, `RABBITMQ_MANAGEMENT_PORT`, `NGINX_PORT`, `BILLING_PORT`, `CRM_PORT`, and `SUPPORT_PORT` in `.env` if your dev stack already occupies defaults.
+
+### Start (separate project & volumes so dev data is untouched)
 ```bash
-docker compose --profile full up -d --build
+docker compose -p eventripple-stack --profile full up -d --build --wait
 ```
 
-Verify through Nginx (`NGINX_PORT`, default `8082`):
+Access:
+- Dashboard (React + Nginx proxy): `http://127.0.0.1:${NGINX_PORT:-8082}`
+- Billing app: `http://127.0.0.1:${BILLING_PORT:-8091}`
+- CRM app: `http://127.0.0.1:${CRM_PORT:-8092}`
+- Support app: `http://127.0.0.1:${SUPPORT_PORT:-8093}`
 
+Optional — seed the 6 sample-app feed templates (after `nginx` is healthy):
 ```bash
-curl -sS http://127.0.0.1:8082/actuator/health
-curl -N http://127.0.0.1:8082/api/feed/stream -H "Authorization: Bearer ${USER_TOKEN}"
+set -a && source .env && set +a
+ADMIN_TOKEN="$(node scripts/mint-dev-token.mjs admin)" AGGREGATOR_URL="http://127.0.0.1:${NGINX_PORT:-8082}" node scripts/seed-sample-templates.mjs
 ```
+
+### Verify SSE & health through Nginx
+```bash
+curl -fsS "http://127.0.0.1:${NGINX_PORT:-8082}/actuator/health"
+curl -N "http://127.0.0.1:${NGINX_PORT:-8082}/api/feed/stream" -H "Authorization: Bearer ${USER_TOKEN}"
+```
+
+### Logs
+```bash
+docker compose -p eventripple-stack --profile full logs -f --tail=100
+docker compose -p eventripple-stack --profile full logs -f app1 app2 nginx
+```
+
+### Stop (preserves volumes)
+```bash
+docker compose -p eventripple-stack --profile full down
+```
+*(Add `-v` only when intentionally wiping the isolated `eventripple-stack` volumes.)*
+
+### Update
+```bash
+git pull
+docker compose -p eventripple-stack --profile full up -d --build --wait
+```
+
+### Rollback
+1. Check out the previous known-good commit or tag (`git checkout <prev-ref>`).
+2. Rebuild and restart only the changed services (preserving MySQL and RabbitMQ volumes; keep Flyway migrations backward compatible):
+   ```bash
+   docker compose -p eventripple-stack --profile full up -d --build --wait
+   ```
+3. Verify `http://127.0.0.1:${NGINX_PORT:-8082}/actuator/health/readiness` returns `UP`.
 
 ## Target AWS architecture
 - **Frontend (planned):** S3 + CloudFront.
