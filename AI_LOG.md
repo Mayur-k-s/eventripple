@@ -847,6 +847,40 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Cloud Free-Tier Deployment Prep — Branch `feat/cloud-deploy` (30 Dec 2026)
+
+- **Goal & what was asked:** Prepare EventRipple for free-tier cloud deployment (React dashboard on Vercel, Spring Boot backend on Render `512 MB`, MySQL on Oracle Cloud Always Free HeatWave after Aiven retired its free MySQL tier, RabbitMQ on CloudAMQP Little Lemur free tier; sample apps remain local on the laptop). Test CloudAMQP quorum/delivery-limit/DLQ behavior first, enforce TLS for MySQL and RabbitMQ (with virtual host), tune memory/pool for `512 MB`, add Vercel SPA rewrite and secret-free `render.yaml`, update `docs/deployment-plan.md` keeping the AWS section, and document laptop sample-app → cloud backend setup. Work on a branch and do not merge.
+- **What was built:**
+  - `backend/src/main/resources/application.yml`: added `sslMode=${DB_SSL_MODE:VERIFY_IDENTITY}` on datasource URL, `spring.rabbitmq.virtual-host: ${RABBITMQ_VIRTUAL_HOST:/}`, and `spring.rabbitmq.ssl.enabled: ${RABBITMQ_SSL_ENABLED:false}`.
+  - `backend/src/main/resources/application-prod.yml`: added TLS MySQL URL, small HikariCP pool (`maximum-pool-size: ${DB_POOL_MAX_SIZE:5}`, `minimum-idle: ${DB_POOL_MIN_IDLE:1}`, `connection-timeout: 15000`, `idle-timeout: 300000`, `max-lifetime: 600000`), RabbitMQ TLS (`port: ${RABBITMQ_PORT:5671}`, `virtual-host`, `ssl.enabled: true`), `server.port: ${PORT:${SERVER_PORT:8080}}`, `server.forward-headers-strategy: framework`, `eventripple.sse.max-connections: ${SSE_MAX_CONNECTIONS:50}`, and `management.endpoint.health.show-details: never`.
+  - `backend/Dockerfile`: added `ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=65.0 -XX:MaxMetaspaceSize=160m -Xss256k"` and updated `HEALTHCHECK` to `${PORT:-8080}`.
+  - `frontend/vercel.json`: added SPA rewrite `"/((?!assets/).*)" -> "/index.html"`.
+  - `render.yaml`: added Docker web service blueprint (`plan: free`, `region: singapore`, `rootDir: backend`, `dockerfilePath: ./Dockerfile`, `healthCheckPath: /actuator/health/readiness`, `autoDeploy: true`) with non-secret defaults and `sync: false` placeholders (no secrets).
+  - `docs/deployment-plan.md`: added free-tier cloud section (CloudAMQP probe results, free-tier limits/caveats, full env var table marked Secret/Non-secret, setup steps, rollback, laptop sample-app → cloud commands, verification checklist) while keeping local Compose and AWS sections intact.
+  - `backend/src/test/java/com/eventripple/activityfeed/feed/stream/FeedStreamIntegrationTest.java`: passed `"DB_SSL_MODE=DISABLED"` in `startSecondInstance()` so the second Spring instance connects to Testcontainers MySQL's self-signed cert without weakening `application.yml` or `application-prod.yml`.
+- **CloudAMQP Step 1 live probe (verified before config changes):**
+  - Ran a temporary Java 25 probe (subsequently deleted) against the user's free CloudAMQP Little Lemur instance (`RabbitMQ 4.4.1`, TLS `amqps://`, non-default virtual host, credentials read from `~/.env.eventripple-cloud` outside the repo; never printed or committed).
+  - All 5 queues declared cleanly as `"type":"quorum"` (confirmed via Management HTTP API): `dlq` and `dlq.parking` (`x-delivery-limit=-1`), `work` (`x-delivery-limit=5`, `x-dead-letter-strategy=at-least-once`, `x-overflow=reject-publish`), `retry.1` and `dlq.retry` (`x-message-ttl`, `at-least-once`, `reject-publish`).
+  - `basic.nack(requeue=false)` dead-lettered immediately to `dlq`; closing the channel without acking (simulated crash) incremented `x-delivery-count` (`null`, `1`, `2`, `3`, `4`, `5`) and dead-lettered to `dlq`. Temporary probe queues/exchanges deleted.
+- **Design decisions:**
+  - Chose Oracle Cloud Always Free MySQL HeatWave (Option c) after checking that Aiven retired its free MySQL tier; native MySQL keeps `FOR UPDATE SKIP LOCKED`, `GET_LOCK`, and monthly `REORGANIZE PARTITION` unchanged.
+  - Kept `DB_SSL_MODE` fail-closed at `VERIFY_IDENTITY` in `application.yml` as well as `application-prod.yml` so omitting a profile never silently disables MySQL TLS.
+  - Lowered `DB_POOL_MAX_SIZE` to `5`, `SSE_MAX_CONNECTIONS` to `50`, and capped JVM memory with `MaxRAMPercentage=65.0 -XX:MaxMetaspaceSize=160m -Xss256k` to fit Render's `512 MB` RAM limit.
+  - Reused existing `frontend/src/api/client.ts` `VITE_API_BASE_URL` wiring (already covers REST and direct `/api/feed/stream` SSE) and existing `SecurityConfig` `CORS_ALLOWED_ORIGINS` binding (`allowCredentials(false)`).
+- **Changes of plan:** Before: Aiven free MySQL. After: Oracle Cloud Always Free MySQL HeatWave. Why: Aiven stopped free MySQL instances in Nov 2026 and deleted existing ones on 21 Dec 2026 (cheapest Aiven MySQL is \$5/mo).
+- **Problems and fixes:**
+  - Initial CloudAMQP probe tried `basic.nack(requeue=true)`, which did not increment `x-delivery-count` on RabbitMQ 4.x quorum queues; switched the crash simulation to closing the channel without acking (and tested `basic.nack(requeue=false)` for Spring's `default-requeue-rejected: false`), and fixed `gr.getProperties()` → `gr.getProps()` in the temp script. One earlier probe output logged the vhost name once; subsequent output redacted it.
+  - First backend test run failed in `FeedStreamIntegrationTest.startSecondInstance` (`SSLHandshakeException: Path does not chain with any of the trust anchors`) because it manually sets `DB_HOST` without a profile and hit the new `VERIFY_IDENTITY` default against Testcontainers MySQL's self-signed cert. Fixed by setting `"DB_SSL_MODE=DISABLED"` inside `startSecondInstance()` only; full suite passed on rerun.
+- **How it was verified (real outputs):**
+  - Config validation: `frontend/vercel.json` valid JSON; `render.yaml` valid YAML (`26` envVars).
+  - Gitleaks: `./ci/scripts/run-gitleaks.sh` — `57 commits scanned`, `no leaks found`.
+  - Frontend: `npm run typecheck && npm run test:coverage && npm run build` — `26/26` test files, `133/133` tests passed, coverage `95.33%` statements / `90.08%` branches / `96.69%` functions / `95.53%` lines (all ≥ 90%), `vite build` succeeded in `639ms`.
+  - Backend: `./mvnw -B clean verify org.pitest:pitest-maven:mutationCoverage` — `166/166` tests passed (0 failures/errors/skipped), JaCoCo `2353/2406 = 97.80%` lines (gate ≥ 95%) and `745/818 = 91.08%` branches (gate ≥ 90%), `All coverage checks have been met.`, PIT `241/284 = 85%` (gate ≥ 85%), `BUILD SUCCESS` (`06:36 min`).
+  - Sample apps: `./mvnw -B clean verify` — `5/5` modules `BUILD SUCCESS` (`43.092 s`): `producer-core` `22/22`, `billing-app` `2/2`, `crm-app` `2/2`, `support-app` `2/2`.
+- **Still pending:** Push branch when user is ready; manual Oracle Cloud / Render / Vercel setup by user (including private VCN connectivity for Oracle Cloud MySQL); live cloud proof checks (`/actuator/health` `UP`, login, duplicate event appears once, live SSE update, sleep/wake recovery); do not merge `feat/cloud-deploy`.
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).

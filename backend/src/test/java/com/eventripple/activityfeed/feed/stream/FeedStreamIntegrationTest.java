@@ -305,6 +305,7 @@ class FeedStreamIntegrationTest {
                         "DB_NAME=" + mysql.getDatabaseName(),
                         "DB_USER=" + mysql.getUsername(),
                         "DB_PASSWORD=" + mysql.getPassword(),
+                        "DB_SSL_MODE=DISABLED",
                         "RABBITMQ_HOST=" + rabbitmq.getHost(),
                         "RABBITMQ_PORT=" + rabbitmq.getAmqpPort(),
                         "RABBITMQ_USER=" + rabbitmq.getAdminUsername(),
