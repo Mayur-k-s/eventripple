@@ -889,7 +889,17 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
   - **Filess.io MySQL (`8.4.13-13`):** `TLS_VERIFY_IDENTITY=true`, `MAX_CONN=500`, `MAX_USER_CONN=5`, `MIGRATION_OK=V1` through `V9` verbatim, `GET_LOCK_OK=1`, `RELEASE_LOCK_OK=1`, `REORGANIZE_PARTITION_OK=true` (`PARTITIONS_COUNT=8`, `HAS_P2027_03=true`), `ON_DUPLICATE_KEY_OK=true`, 2-connection `SKIP_LOCKED_OK=true` (`439 ms`), `TABLES_LEFT_AFTER_CLEANUP=0`.
 - **Changes of plan:** Before: Oracle Cloud Always Free MySQL HeatWave (`DB_POOL_MAX_SIZE=5`, `DB_PORT=3306`). After: Filess.io MySQL `8.4.13-13` (`DB_POOL_MAX_SIZE=4` to stay under `max_user_connections=5`, `DB_PORT` set to `sync: false`). Why: zero credit card, strict TLS `VERIFY_IDENTITY`, and 100% compatibility with unchanged `V1`–`V9` migrations and `SKIP LOCKED`.
 - **Files updated:** `render.yaml`, `docs/deployment-plan.md`, `AI_LOG.md`.
-- **Still pending:** Push `feat/cloud-deploy`, deploy Render Blueprint and Vercel frontend, close CORS loop, and run live cloud proof checks.
+- **Live cloud deploy & verification (Render + Vercel):**
+  - Render deployed `eventripple-backend` (`https://eventripple-backend.onrender.com`, commit `e057af5`, `4m 54s`). Initial `/actuator/health` returned `503 DOWN` while `/actuator/health/readiness` returned `200 UP`; Render logs showed `NOT_ALLOWED - vhost ... not found` caused by an accidental leading space pasted into `RABBITMQ_VIRTUAL_HOST`. After trimming it and saving, `/actuator/health` returned `200 {"groups":["liveness","readiness"],"status":"UP"}` and `/actuator/health/readiness` returned `200 {"status":"UP"}`.
+  - Vercel deployed `https://eventripple.vercel.app`. Initial deploy built `main` (`/` `200`, `/login` `404` without `frontend/vercel.json`); after deploying `feat/cloud-deploy`, `/` `200`, `/login` `200`, and `/history` `200`, and bundle `/assets/index-CcWbh4lt.js` contained `eventripple-backend.onrender.com`.
+  - Render CORS preflight (`OPTIONS /api/auth/login`) initially returned `403` for `https://eventripple.vercel.app` (`200` for `http://localhost:5173`); after updating `CORS_ALLOWED_ORIGINS` to `https://eventripple.vercel.app`, preflight returned `200` with `access-control-allow-origin: https://eventripple.vercel.app`.
+  - Cloud admin login succeeded (`200 OK`) and `node scripts/seed-sample-templates.mjs` passed preview check (`title='Asha Rao test'`, `money='Paid ₹12,000'`) and created all 6 templates (`invoice.created`, `payment.received`, `customer.added`, `deal.won`, `ticket.opened`, `ticket.closed`).
+  - Stopped local dev sample-app daemons (`task-5056`, `task-5057`, `task-5058`) so user could launch them pointed at Render on `8091–8093`; dev backend on `8081` remains running.
+- **Problems and fixes:**
+  - `read -rs` snippet in chat caused pasted lines to be swallowed in interactive zsh; updated guidance to run one block at a time with zsh prompt syntax.
+  - Login snippet initially read `["token"]` instead of `["accessToken"]` (from `AuthResponse`); corrected.
+- **Docs updated:** Added `## Cloud deployment (Vercel + Render + Filess.io MySQL + CloudAMQP)` to `README.md` with the live URLs, outbound HTTPS → Render → Filess.io → CloudAMQP → SSE flow diagram, sleep/dedup behavior, and corrected zsh-safe commands.
+- **Still pending:** Duplicate-event + live-SSE proof check (not yet run by user), Render 15-min sleep/wake recovery proof (not measured), starting CRM (`8092`) and Support (`8093`) pointed at Render, and keeping `feat/cloud-deploy` unmerged until requested.
 
 ---
 
