@@ -1,4 +1,5 @@
 git
+github:1.48.0
 workflow-aggregator
 pipeline-stage-view
 sonar

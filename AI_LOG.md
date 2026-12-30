@@ -825,6 +825,28 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 
 ---
 
+## Jenkins GitHub Webhook via smee.io — Branch `ci/github-webhook-smee` (30 Dec 2026)
+
+- **Goal & what was asked:** Configure local Jenkins (`127.0.0.1:8085`) to trigger builds within seconds of a push to `main` via a GitHub webhook relayed through `smee.io`, without exposing Jenkins publicly, keeping `SMEE_URL` in untracked `ci/.env.smee`, keeping a rollback path to `/workspace/eventripple`, and backing up `eventripple_jenkins-home` and job `config.xml` first.
+- **What was built:**
+  - `.gitignore`: added `ci/.env.smee`.
+  - `ci/.env.smee.example`: placeholder `SMEE_URL=` (no secret).
+  - `ci/plugins.txt`: added pinned `github:1.48.0`.
+  - `ci/smee.Dockerfile`: pinned `node:22.20.0-bookworm-slim` + `smee-client@5.0.0` (ESM), running as non-root `node`; `relay.mjs` reads `SMEE_URL` from env (never CLI args, never logged), validates `https://smee.io/...`, idles cleanly when unset, and forwards internally to `http://jenkins:8080/github-webhook/`.
+  - `ci/docker-compose.ci.yml`: added `smee` service (`restart: unless-stopped`, `depends_on: jenkins: condition: service_healthy`, `env_file` `./.env.smee` with `required: false`, `mem_limit: 128m`); retained `..:/workspace/eventripple:ro` and `ALLOW_LOCAL_CHECKOUT=true` for rollback.
+  - `ci/Jenkinsfile`: added `triggers { githubPush() }`.
+  - `ci/README.md`: documented setup, manual steps, and rollback.
+- **How it was verified (real outputs):**
+  - Pre-change checks: `eventripple-jenkins-1` `Up 2 days (healthy)` (`127.0.0.1:8085->8080/tcp`), `NO_BUILD_RUNNING`, latest build `#22` `SUCCESS` (`817469 ms`).
+  - Backups created outside repo: `/Users/mayur/eventripple-jenkins-backup-20261230/eventripple-config.xml` (`1.9K`) and `jenkins-home.tar.gz` (`767M`).
+  - `docker compose -f ci/docker-compose.ci.yml config -q` exited `0`.
+  - Gitleaks: `52 commits scanned`, `no leaks found`.
+  - `eventripple-smee:latest` built cleanly.
+  - `docker compose -f ci/docker-compose.ci.yml build jenkins` stalled in `jenkins-plugin-cli` for ~20 min due to slow/throttled `updates.jenkins.io` downloads (`curl`: `179966/229351 bytes` before timeout) and was cancelled; approved Option 2: install `github:1.48.0` via live Jenkins UI while keeping it pinned in `ci/plugins.txt` for future fresh builds.
+- **Still pending:** PR checks/merge; user installs `GitHub` plugin in Jenkins UI, creates `smee.io` channel in `ci/.env.smee`, adds GitHub webhook, updates Jenkins job URL + trigger, clicks **Build Now** once to register `githubPush()`, then run harmless push test to confirm auto-trigger.
+
+---
+
 ## 5. Still pending
 
 1. **Jenkins run on `ci/Jenkinsfile`:** Update Job `eventripple` **Script Path** from `Jenkinsfile` to `ci/Jenkinsfile` and confirm a green build (`#9` was still running on the earlier path when last checked).
