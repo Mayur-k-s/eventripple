@@ -845,6 +845,30 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
   - `docker compose -f ci/docker-compose.ci.yml build jenkins` stalled in `jenkins-plugin-cli` for ~20 min due to slow/throttled `updates.jenkins.io` downloads (`curl`: `179966/229351 bytes` before timeout) and was cancelled; approved Option 2: install `github:1.48.0` via live Jenkins UI while keeping it pinned in `ci/plugins.txt` for future fresh builds.
 - **Still pending:** PR checks/merge; user installs `GitHub` plugin in Jenkins UI, creates `smee.io` channel in `ci/.env.smee`, adds GitHub webhook, updates Jenkins job URL + trigger, clicks **Build Now** once to register `githubPush()`, then run harmless push test to confirm auto-trigger.
 
+### UI Redesign (`ui-redesign`, branched from `main` `5656773`)
+- **Goal / what was asked:** Redesign the entire EventRipple dashboard and split/redesign all three sample apps into distinct plain HTML/CSS/JS products in one pass, including optional backend `offsetMinutes` local-hour alignment on `GET /api/feed/analytics`, keeping all existing routes, roles, auth, SSE, shortcuts, drawer, URL filters, and quality gates.
+- **What was built:**
+  - **Backend (`offsetMinutes`):** `backend/src/main/java/com/eventripple/activityfeed/feed/controller/FeedController.java`, `FeedService.java`, `FeedQueryRepository.java`; added tests in `FeedServiceAnalyticsTest.java` and `FeedAnalyticsIntegrationTest.java` for `0`, `+330`, negative offsets, boundaries (`-840`/`840`), and invalid values (`-841`/`841`).
+  - **Dashboard shell & tokens:** replaced `@fontsource/sora` and `@fontsource/dm-sans` with pinned `@fontsource/schibsted-grotesk@5.3.1`; updated `frontend/src/styles/{tokens,global}.css`, `main.tsx`, `auth/token.ts`, `api/client.ts`, `components/{AppShell,Button,Input,StatePanel,SourceBadge}.{tsx,module.css}`, and added `frontend/src/lib/labels.ts` + `labels.test.ts`. Removed superseded `AnalyticsStrip`.
+  - **Live feed & chart:** added `frontend/src/components/ActivityChart.{tsx,module.css,test.tsx}` (single 220 px stacked hourly chart with legend filter, `?source=` URL sync, yesterday ticks, peak label, tooltip, `"so far"` current hour, `"Show as table"` toggle); rebuilt `LiveFeedPage.{tsx,module.css,test.tsx}`, `FeedRow.{tsx,module.css}` (app square, safe bold text, `#ffe79a` `Notable` highlight, admin-only `Needs attention` column).
+  - **Other dashboard pages & dialogs:** redesigned `LoginPage.tsx`, `RegisterPage.tsx`, `AuthPage.module.css`, `HistoryPage.{tsx,module.css,test.tsx}`, `RuleEditorPage.{tsx,module.css,test.tsx}` (`Feed wording`), `EmitTestEventPage.{tsx,module.css,test.tsx}` (`Send a test`), `FailedEventsPage.{tsx,module.css,test.tsx}`, `SlackDeliveriesPage.{tsx,module.css,test.tsx}`, `EventDetailDrawer.{tsx,module.css,test.tsx}`, `ShortcutsDialog.{tsx,module.css,test.tsx}`. Replaced every `"Paste a new token to continue"` with `"Your session has ended. Sign in again."`.
+  - **Sample apps:** removed shared static assets from `sample-apps/producer-core/src/main/resources/static/` and created distinct `index.html`, `styles.css`, and `app.js` under `sample-apps/billing-app/` (**Billing desk**), `sample-apps/crm-app/` (**Sales pipeline**), and `sample-apps/support-app/` (**Help desk**).
+  - **E2E tests:** updated `frontend/e2e/{analytics,auth,event-detail,failed-events,full-az,slack-deliveries}.spec.ts` and `helpers.ts` for new labels and sample-app UIs.
+  - **Docs:** updated `docs/design.md` Section 10 and `docs/frontend-status.md`.
+- **How it was verified (real results):**
+  - Frontend: `npm run typecheck && npm run test:coverage && npm run build` passed — `27/27` files, `149/149` tests; **Stmts `95.25%`**, **Branches `90.02%`**, **Funcs `95.51%`**, **Lines `95.45%`**; Vite build green (`329ms` after visual polish fixes).
+  - Backend: `./mvnw -B verify org.pitest:pitest-maven:mutationCoverage` passed — `167/167` tests, JaCoCo **`98.20%` line (`2508/2554`) / `91.54%` branch (`747/816`)**, PIT **`85%`** (`243/286` killed).
+  - Sample apps: `./mvnw -B clean verify` passed (`5/5` modules, `28/28` tests); `node --check` passed on all 3 `app.js`; zero `innerHTML` matches across all 3 sample apps and production frontend code; `tabular-nums` appears only in `.table-num` (`global.css:85`); zero forbidden fonts/gradients/shadows/glass strings.
+  - Screenshots: captured 25 PNGs (`360px` & `1440px`) across every dashboard route, event detail drawer, mobile menu drawer, and all 3 sample apps via Playwright with mocked API responses (`ALL_SCREENSHOTS_CLEAN_NO_OVERFLOW`, `0px` horizontal overflow everywhere) and visually inspected them.
+- **Problems and fixes:**
+  - `ActivityChart` legend buttons had no whitespace between `<span>` elements (`"Billing4+2"` accessible name) — added `{" "}` between spans so screen readers announce `"Billing 4 +2"`.
+  - First parallel backend + frontend run caused CPU contention (`RuleEditorPage` 15 s timeout, `SlackNotificationIntegrationTest` container timeout, `SlackWebhookNotifierTest` WireMock timeout); re-running sequentially passed all 3 suites cleanly (`Slack` tests 6/6 in 27.6 s, full backend 167/167, frontend 149/149 in 10 s).
+  - Visual screenshot inspection caught: `Notable` badge wrap indent on `360px` (`FeedRow.module.css` `margin-left: 10px` removed and replaced with inline space) and staggered `Status` dropdown alignment on `FailedEventsPage` and `SlackDeliveriesPage` (switched `.filterGroup > div` to inline row alignment).
+  - Starting sample apps individually with `./mvnw -pl billing-app spring-boot:run` failed because `producer-core` was not installed in `~/.m2`; passing `-am` resolves the reactor dependency.
+- **Still pending:**
+  - Live `npm run test:e2e` against `eventripple_e2e` was **not run** because the user's dev backend was actively running on port `8081` (left untouched).
+  - Sample-app screenshots used mocked `/api/records` and `/api/outbox` payloads whose keys differed slightly from the real JSON (`dataJson` vs `data`, missing `eventId`), so amounts showed `"No amount"` / `"Waiting to send"` in the mock capture only.
+
 ---
 
 ## 5. Still pending
