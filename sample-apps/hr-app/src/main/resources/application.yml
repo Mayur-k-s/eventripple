@@ -20,3 +20,9 @@ producer:
   source: hr
   aggregator-url: ${HR_AGGREGATOR_URL:http://127.0.0.1:${SERVER_PORT:8081}}
   service-token: ${HR_SERVICE_TOKEN}
+
+hr:
+  bootstrap-approver:
+    email: ${HR_APPROVER_BOOTSTRAP_EMAIL:}
+    name: ${HR_APPROVER_BOOTSTRAP_NAME:HR Approver}
+    password: ${HR_APPROVER_BOOTSTRAP_PASSWORD:}

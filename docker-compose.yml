@@ -146,7 +146,7 @@ services:
       BILLING_DB_NAME: sample_billing
       BILLING_DB_USER: billing_app
       BILLING_DB_PASSWORD: ${BILLING_DB_PASSWORD}
-      BILLING_AGGREGATOR_URL: http://nginx:80
+      BILLING_AGGREGATOR_URL: ${BILLING_AGGREGATOR_URL:-http://nginx:80}
       BILLING_SERVICE_TOKEN: ${BILLING_SERVICE_TOKEN}
       LOG_FILE: /tmp/billing-app.log
 
@@ -173,7 +173,7 @@ services:
       CRM_DB_NAME: sample_crm
       CRM_DB_USER: crm_app
       CRM_DB_PASSWORD: ${CRM_DB_PASSWORD}
-      CRM_AGGREGATOR_URL: http://nginx:80
+      CRM_AGGREGATOR_URL: ${CRM_AGGREGATOR_URL:-http://nginx:80}
       CRM_SERVICE_TOKEN: ${CRM_SERVICE_TOKEN}
       LOG_FILE: /tmp/crm-app.log
 
@@ -200,7 +200,7 @@ services:
       SUPPORT_DB_NAME: sample_support
       SUPPORT_DB_USER: support_app
       SUPPORT_DB_PASSWORD: ${SUPPORT_DB_PASSWORD}
-      SUPPORT_AGGREGATOR_URL: http://nginx:80
+      SUPPORT_AGGREGATOR_URL: ${SUPPORT_AGGREGATOR_URL:-http://nginx:80}
       SUPPORT_SERVICE_TOKEN: ${SUPPORT_SERVICE_TOKEN}
       LOG_FILE: /tmp/support-app.log
 
@@ -227,7 +227,7 @@ services:
       MAIL_DB_NAME: sample_mail
       MAIL_DB_USER: mail_app
       MAIL_DB_PASSWORD: ${MAIL_DB_PASSWORD}
-      MAIL_AGGREGATOR_URL: http://nginx:80
+      MAIL_AGGREGATOR_URL: ${MAIL_AGGREGATOR_URL:-http://nginx:80}
       MAIL_SERVICE_TOKEN: ${MAIL_SERVICE_TOKEN}
       LOG_FILE: /tmp/mail-app.log
 
@@ -254,8 +254,11 @@ services:
       HR_DB_NAME: sample_hr
       HR_DB_USER: hr_app
       HR_DB_PASSWORD: ${HR_DB_PASSWORD}
-      HR_AGGREGATOR_URL: http://nginx:80
+      HR_AGGREGATOR_URL: ${HR_AGGREGATOR_URL:-http://nginx:80}
       HR_SERVICE_TOKEN: ${HR_SERVICE_TOKEN}
+      HR_APPROVER_BOOTSTRAP_EMAIL: ${HR_APPROVER_BOOTSTRAP_EMAIL:-}
+      HR_APPROVER_BOOTSTRAP_NAME: ${HR_APPROVER_BOOTSTRAP_NAME:-HR Approver}
+      HR_APPROVER_BOOTSTRAP_PASSWORD: ${HR_APPROVER_BOOTSTRAP_PASSWORD:-}
       LOG_FILE: /tmp/hr-app.log
 
 volumes:

@@ -28,9 +28,10 @@ body {
   margin: 0 auto;
   padding: 14px 24px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
 }
 
 .brand {
@@ -41,13 +42,35 @@ body {
 
 .user-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 10px 12px;
 }
 
 .user-name {
   font-size: 14px;
   color: #d6ecec;
+}
+
+.role-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.role-employee {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.role-admin {
+  background: #ffe79a;
+  color: #3a2b00;
+  border: 1px solid #d6b23e;
 }
 
 .link-btn {
@@ -173,7 +196,8 @@ button:focus-visible {
 }
 
 .btn-primary,
-.btn-secondary {
+.btn-secondary,
+.btn-danger-outline {
   min-height: 44px;
   padding: 0 18px;
   border-radius: 6px;
@@ -203,8 +227,19 @@ button:focus-visible {
   background: #e9f3f2;
 }
 
+.btn-danger-outline {
+  border: 1px solid #d4969e;
+  background: #ffffff;
+  color: #8f1422;
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background: #fdecef;
+}
+
 .btn-primary:disabled,
-.btn-secondary:disabled {
+.btn-secondary:disabled,
+.btn-danger-outline:disabled {
   opacity: 0.65;
   cursor: not-allowed;
 }
@@ -222,12 +257,12 @@ button:focus-visible {
   border-radius: 6px;
   padding: 20px;
   display: grid;
-  grid-template-columns: minmax(180px, 1.4fr) 90px 140px minmax(160px, 1fr) auto;
-  gap: 14px;
+  grid-template-columns: minmax(200px, 1.8fr) 110px 160px auto;
+  gap: 12px 14px;
   align-items: end;
 }
 
-@media (max-width: 820px) {
+@media (max-width: 780px) {
   .request-bar {
     grid-template-columns: 1fr;
   }
@@ -235,6 +270,13 @@ button:focus-visible {
 
 .request-bar .field {
   margin-bottom: 0;
+}
+
+.submitter-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 13px;
+  color: #4f6363;
 }
 
 .section-head {
@@ -284,8 +326,49 @@ button:focus-visible {
   border-bottom: 0;
 }
 
+.queue-main {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.queue-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.request-id {
+  font-size: 13px;
+  font-weight: 700;
+  color: #4f6363;
+  font-variant-numeric: tabular-nums;
+}
+
 .queue-name {
   font-weight: 600;
+}
+
+.state-pill {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.state-pending {
+  background: #eef2f1;
+  color: #3c5252;
+}
+
+.state-approved {
+  background: #e2f3ec;
+  color: #0e6a4b;
+}
+
+.state-rejected {
+  background: #fdecef;
+  color: #8f1422;
 }
 
 .queue-meta {
@@ -293,9 +376,15 @@ button:focus-visible {
   color: #4f6363;
 }
 
-.queue-status {
+.queue-note {
   font-size: 14px;
+  color: #2f4343;
+}
+
+.queue-status {
+  font-size: 13px;
   font-weight: 600;
+  margin-top: 2px;
 }
 
 .status-sent {
@@ -308,4 +397,17 @@ button:focus-visible {
 
 .status-failed {
   color: #a1121f;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.review-hint {
+  font-size: 13px;
+  color: #4f6363;
+  font-style: italic;
 }

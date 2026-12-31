@@ -2,6 +2,7 @@ package com.eventripple.producer.common;
 
 import com.eventripple.producer.auth.service.ProducerAuthService;
 import com.eventripple.producer.auth.service.ProducerRateLimitService;
+import com.eventripple.producer.record.service.RecordAccessPolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -38,6 +39,11 @@ public class ProducerExceptionHandler {
                 "Validation failed",
                 fieldErrors
         ));
+    }
+
+    @ExceptionHandler(RecordAccessPolicy.RecordAccessDeniedException.class)
+    public ResponseEntity<ApiError> handleRecordAccessDenied(RecordAccessPolicy.RecordAccessDeniedException ex) {
+        return build(HttpStatus.FORBIDDEN, "FORBIDDEN", ex.getMessage());
     }
 
     @ExceptionHandler(ProducerAuthService.DuplicateAccountException.class)

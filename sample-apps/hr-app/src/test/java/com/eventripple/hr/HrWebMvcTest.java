@@ -42,6 +42,8 @@ class HrWebMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
                 .andExpect(content().string(containsString("id=\"app-title\"")))
+                .andExpect(content().string(containsString("id=\"user-role\"")))
+                .andExpect(content().string(not(containsString("id=\"leave-actor\""))))
                 .andExpect(content().string(containsString("/app.js")));
 
         mockMvc.perform(get("/styles.css"))

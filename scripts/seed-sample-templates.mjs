@@ -101,6 +101,13 @@ const TEMPLATES = [
     icon: "check",
     notable: true,
   },
+  {
+    app: "hr",
+    eventType: "leave.rejected",
+    template: "{{actor|title}} rejected leave for {{subject}}",
+    icon: "alert",
+    notable: false,
+  },
 ];
 
 const validApps = new Set(["all", "billing", "crm", "support", "mail", "hr"]);

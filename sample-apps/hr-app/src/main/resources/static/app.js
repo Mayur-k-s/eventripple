@@ -8,6 +8,7 @@
   var titleEl = document.getElementById("app-title");
   var userBarEl = document.getElementById("user-bar");
   var userNameEl = document.getElementById("user-name");
+  var userRoleEl = document.getElementById("user-role");
   var logoutBtn = document.getElementById("logout-button");
   var initErrorEl = document.getElementById("init-error");
   var noticeEl = document.getElementById("notice");
@@ -35,21 +36,23 @@
   var employeeInput = document.getElementById("leave-employee");
   var daysInput = document.getElementById("leave-days");
   var typeSelect = document.getElementById("leave-type");
-  var actorInput = document.getElementById("leave-actor");
   var leaveSubmitBtn = document.getElementById("leave-submit");
+  var submitterNoteEl = document.getElementById("submitter-note");
+  var pendingHeadingEl = document.getElementById("pending-heading");
   var pendingCountEl = document.getElementById("pending-count");
   var pendingEmptyEl = document.getElementById("pending-empty");
   var pendingListEl = document.getElementById("pending-list");
-  var approvedCountEl = document.getElementById("approved-count");
-  var approvedEmptyEl = document.getElementById("approved-empty");
-  var approvedListEl = document.getElementById("approved-list");
+  var decidedHeadingEl = document.getElementById("decided-heading");
+  var decidedCountEl = document.getElementById("decided-count");
+  var decidedEmptyEl = document.getElementById("decided-empty");
+  var decidedListEl = document.getElementById("decided-list");
 
   var authMode = "login";
   var isAuthBusy = false;
   var currentUser = null;
   var csrfInfo = null;
   var pollTimer = null;
-  var approvingSubject = null;
+  var decidingId = null;
 
   function showMessage(el, text) {
     if (!text) {
@@ -74,15 +77,8 @@
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   }
 
-  function parseRecordData(raw) {
-    if (!raw) return {};
-    if (typeof raw === "object") return raw;
-    try {
-      var parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" ? parsed : {};
-    } catch (_err) {
-      return {};
-    }
+  function roleLabel(role) {
+    return role === "HR_ADMIN" ? "HR Admin" : "Employee";
   }
 
   function parseError(response, fallback) {
@@ -143,8 +139,21 @@
       })
       .then(function (res) {
         if (res.status === 403 && allowRetry !== false) {
-          return fetchCsrfToken().then(function () {
-            return sendPost(url, body, false);
+          return fetchCsrfToken().then(function (fresh) {
+            return res
+              .json()
+              .catch(function () {
+                return null;
+              })
+              .then(function (bodyObj) {
+                var msg = bodyObj && bodyObj.message ? String(bodyObj.message) : "";
+                if (msg.toLowerCase().indexOf("csrf") !== -1 && fresh && fresh.token) {
+                  return sendPost(url, body, false);
+                }
+                var err = new Error(msg || "Forbidden (403)");
+                err.status = 403;
+                throw err;
+              });
           });
         }
         if (!res.ok) return parseError(res, "Request failed (" + res.status + ")");
@@ -153,89 +162,137 @@
       });
   }
 
-  function statusInfo(entry) {
-    var raw = entry && entry.status ? entry.status : "PENDING";
+  function deliveryInfo(status, lastError) {
+    var raw = status || "PENDING";
     if (raw === "SENT") {
       return { text: "In EventRipple", cls: "queue-status status-sent" };
     }
     if (raw === "FAILED") {
-      var reason = entry && entry.lastError ? ": " + entry.lastError : "";
+      var reason = lastError ? ": " + lastError : "";
       return { text: "Not accepted" + reason, cls: "queue-status status-failed" };
     }
     return { text: "Waiting to send", cls: "queue-status status-pending" };
   }
 
-  function buildRow(record, outboxRow, isPending) {
-    var data = parseRecordData(record.data);
-    var info = statusInfo(outboxRow);
+  function buildRow(req) {
+    var isPending = req.status === "PENDING";
+    var isApprover = currentUser && currentUser.role === "HR_ADMIN";
+    var isOwnRequest = currentUser && req.requestedByUserId === currentUser.id;
     var row = document.createElement("article");
     row.className = "queue-row";
 
     var main = document.createElement("div");
-    var nameEl = document.createElement("div");
+    main.className = "queue-main";
+
+    var titleLine = document.createElement("div");
+    titleLine.className = "queue-title-line";
+
+    var idEl = document.createElement("span");
+    idEl.className = "request-id";
+    idEl.textContent = "#" + req.id;
+
+    var nameEl = document.createElement("span");
     nameEl.className = "queue-name";
-    nameEl.textContent = record.subject;
+    nameEl.textContent = req.employeeName;
+
+    var pillEl = document.createElement("span");
+    pillEl.className = "state-pill state-" + String(req.status || "PENDING").toLowerCase();
+    pillEl.textContent = req.status;
+
+    titleLine.appendChild(idEl);
+    titleLine.appendChild(nameEl);
+    titleLine.appendChild(pillEl);
 
     var meta = document.createElement("div");
     meta.className = "queue-meta";
-    var parts = [(isPending ? "Requested " : "Approved ") + formatTime(record.createdAt)];
-    if (data.days) parts.push(data.days + " day(s)");
-    if (data.leaveType) parts.push(data.leaveType);
-    if (record.actor) parts.push(record.actor);
+    var parts = [
+      req.days + " day(s)",
+      req.leaveType,
+      "Requested by " + req.requestedByName + " at " + formatTime(req.requestedAt),
+    ];
+    if (!isPending && req.decidedByName) {
+      parts.push(
+        (req.status === "APPROVED" ? "Approved" : "Rejected") +
+          " by " +
+          req.decidedByName +
+          " at " +
+          formatTime(req.decidedAt)
+      );
+    }
     meta.textContent = parts.join(" · ");
 
+    main.appendChild(titleLine);
+    main.appendChild(meta);
+
+    if (req.decisionNote) {
+      var noteEl = document.createElement("div");
+      noteEl.className = "queue-note";
+      noteEl.textContent = "Note: " + req.decisionNote;
+      main.appendChild(noteEl);
+    }
+
+    var dStatus = isPending ? req.requestDeliveryStatus : req.decisionDeliveryStatus;
+    var dErr = isPending ? req.requestLastError : req.decisionLastError;
+    var info = deliveryInfo(dStatus, dErr);
     var status = document.createElement("div");
     status.className = info.cls;
     status.textContent = info.text;
-
-    main.appendChild(nameEl);
-    main.appendChild(meta);
     main.appendChild(status);
+
     row.appendChild(main);
 
     if (isPending) {
-      var approveBtn = document.createElement("button");
-      approveBtn.type = "button";
-      approveBtn.className = "btn-secondary";
-      approveBtn.disabled = approvingSubject === record.subject;
-      approveBtn.textContent = approvingSubject === record.subject ? "Approving..." : "Approve leave";
-      approveBtn.addEventListener("click", function () {
-        handleApprove(record);
-      });
-      row.appendChild(approveBtn);
+      var actions = document.createElement("div");
+      actions.className = "row-actions";
+      if (isApprover && !isOwnRequest) {
+        var approveBtn = document.createElement("button");
+        approveBtn.type = "button";
+        approveBtn.className = "btn-secondary";
+        approveBtn.disabled = decidingId === req.id;
+        approveBtn.textContent = decidingId === req.id ? "Saving..." : "Approve";
+        approveBtn.addEventListener("click", function () {
+          handleDecision(req, "approve");
+        });
+
+        var rejectBtn = document.createElement("button");
+        rejectBtn.type = "button";
+        rejectBtn.className = "btn-danger-outline";
+        rejectBtn.disabled = decidingId === req.id;
+        rejectBtn.textContent = "Reject";
+        rejectBtn.addEventListener("click", function () {
+          handleDecision(req, "reject");
+        });
+
+        actions.appendChild(approveBtn);
+        actions.appendChild(rejectBtn);
+      } else {
+        var hint = document.createElement("span");
+        hint.className = "review-hint";
+        hint.textContent = isApprover
+          ? "Your request — another HR admin must review"
+          : "Awaiting HR review";
+        actions.appendChild(hint);
+      }
+      row.appendChild(actions);
     }
 
     return row;
   }
 
-  function renderQueue(records, outbox) {
-    var outboxByRecord = new Map();
-    outbox.forEach(function (entry) {
-      outboxByRecord.set(entry.recordId, entry);
-    });
-
-    var latestByEmployee = new Map();
-    var safeRecords = Array.isArray(records) ? records : [];
-    safeRecords.forEach(function (record) {
-      var key = String(record.subject || "").trim();
-      if (!key) return;
-      if (!latestByEmployee.has(key)) {
-        latestByEmployee.set(key, record);
-      }
-    });
-
+  function renderQueue(requests) {
+    var safeList = Array.isArray(requests) ? requests : [];
     var pending = [];
-    var approved = [];
-    latestByEmployee.forEach(function (record) {
-      if (record.type === "leave.requested") {
-        pending.push(record);
+    var decided = [];
+    safeList.forEach(function (req) {
+      if (req.status === "PENDING") {
+        pending.push(req);
       } else {
-        approved.push(record);
+        decided.push(req);
       }
     });
 
     pendingCountEl.textContent = String(pending.length);
-    approvedCountEl.textContent = String(approved.length);
+    decidedCountEl.textContent = String(decided.length);
 
     pendingListEl.textContent = "";
     if (pending.length === 0) {
@@ -244,20 +301,20 @@
     } else {
       pendingEmptyEl.hidden = true;
       pendingListEl.hidden = false;
-      pending.forEach(function (rec) {
-        pendingListEl.appendChild(buildRow(rec, outboxByRecord.get(rec.id), true));
+      pending.forEach(function (req) {
+        pendingListEl.appendChild(buildRow(req));
       });
     }
 
-    approvedListEl.textContent = "";
-    if (approved.length === 0) {
-      approvedEmptyEl.hidden = false;
-      approvedListEl.hidden = true;
+    decidedListEl.textContent = "";
+    if (decided.length === 0) {
+      decidedEmptyEl.hidden = false;
+      decidedListEl.hidden = true;
     } else {
-      approvedEmptyEl.hidden = true;
-      approvedListEl.hidden = false;
-      approved.forEach(function (rec) {
-        approvedListEl.appendChild(buildRow(rec, outboxByRecord.get(rec.id), false));
+      decidedEmptyEl.hidden = true;
+      decidedListEl.hidden = false;
+      decided.forEach(function (req) {
+        decidedListEl.appendChild(buildRow(req));
       });
     }
   }
@@ -281,9 +338,9 @@
 
   function loadRecent() {
     if (!currentUser) return Promise.resolve();
-    return Promise.all([readJson("/api/records"), readJson("/api/outbox")])
-      .then(function (results) {
-        renderQueue(results[0], results[1]);
+    return readJson("/api/leave-requests")
+      .then(function (requests) {
+        renderQueue(requests);
       })
       .catch(function (err) {
         if (err && err.status === 401) handleUnauthorized();
@@ -333,8 +390,8 @@
     var isReg = mode === "register";
     authHeadingEl.textContent = isReg ? "Create account" : "Sign in";
     authSubtitleEl.textContent = isReg
-      ? "Register an account to manage leave requests."
-      : "Sign in to submit and approve leave requests.";
+      ? "New accounts start with the Employee role and can submit leave requests."
+      : "Sign in to request or review leave. New accounts start as Employee.";
     authNameFieldEl.hidden = !isReg;
     authPasswordRulesEl.hidden = !isReg;
     authPasswordInput.setAttribute("autocomplete", isReg ? "new-password" : "current-password");
@@ -351,24 +408,36 @@
     workspaceEl.hidden = true;
     authSectionEl.hidden = false;
     pendingListEl.textContent = "";
-    approvedListEl.textContent = "";
+    decidedListEl.textContent = "";
     pendingEmptyEl.hidden = false;
-    approvedEmptyEl.hidden = false;
+    decidedEmptyEl.hidden = false;
     pendingListEl.hidden = true;
-    approvedListEl.hidden = true;
+    decidedListEl.hidden = true;
     if (message) showMessage(noticeEl, message);
   }
 
   function showSignedIn(user) {
     currentUser = user;
+    var label = roleLabel(user.role);
     userNameEl.textContent = user.displayName || user.email || "";
+    userRoleEl.textContent = label;
+    userRoleEl.className = "role-badge " + (user.role === "HR_ADMIN" ? "role-admin" : "role-employee");
+    submitterNoteEl.textContent =
+      "Submitting as " + (user.displayName || user.email) + " (verified server-side from your session).";
+    pendingHeadingEl.textContent =
+      user.role === "HR_ADMIN" ? "Pending leave requests (all)" : "Your pending leave requests";
+    decidedHeadingEl.textContent =
+      user.role === "HR_ADMIN" ? "Approved & rejected leave (all)" : "Your approved & rejected leave";
     userBarEl.hidden = false;
     authSectionEl.hidden = true;
     workspaceEl.hidden = false;
-    actorInput.value = user.displayName || "";
     authPasswordInput.value = "";
     loadRecent();
     startPolling();
+  }
+
+  function loadCurrentHrUser() {
+    return readJson("/api/hr/me").then(showSignedIn);
   }
 
   function setAuthBusy(busy) {
@@ -424,10 +493,10 @@
 
     setAuthBusy(true);
     sendPost(endpoint, payload)
-      .then(function (user) {
+      .then(function () {
         authNameInput.value = "";
         authPasswordInput.value = "";
-        showSignedIn(user);
+        return loadCurrentHrUser();
       })
       .catch(function (err) {
         showMessage(errorEl, "Error: " + (err && err.message ? err.message : "Could not sign in."));
@@ -470,28 +539,29 @@
     showMessage(errorEl, "");
     showMessage(noticeEl, "");
 
-    var subject = employeeInput.value.trim();
+    var employeeName = employeeInput.value.trim();
     var days = Number(daysInput.value || 1);
     var leaveType = typeSelect.value;
-    var actor = actorInput.value.trim();
-    if (!subject) {
+    if (!employeeName) {
       showMessage(errorEl, "Error: Enter an employee name.");
       return;
     }
 
     var payload = {
-      type: "leave.requested",
-      subject: subject,
-      data: { days: Number.isFinite(days) && days > 0 ? days : 1, leaveType: leaveType },
+      employeeName: employeeName,
+      days: Number.isFinite(days) && days > 0 ? Math.trunc(days) : 1,
+      leaveType: leaveType,
     };
-    if (actor) payload.actor = actor;
 
     leaveSubmitBtn.disabled = true;
     leaveSubmitBtn.textContent = "Submitting...";
-    sendPost("/api/records", payload)
-      .then(function () {
+    sendPost("/api/leave-requests", payload)
+      .then(function (created) {
         employeeInput.value = "";
-        showMessage(noticeEl, "Leave requested. Delivery status updates below.");
+        showMessage(
+          noticeEl,
+          "Leave request #" + created.id + " submitted. Delivery status updates below."
+        );
         return loadRecent();
       })
       .catch(function (err) {
@@ -507,35 +577,29 @@
       });
   }
 
-  function handleApprove(record) {
-    if (!currentUser || approvingSubject !== null) return;
+  function handleDecision(req, action) {
+    if (!currentUser || decidingId !== null) return;
     showMessage(errorEl, "");
     showMessage(noticeEl, "");
 
-    var data = parseRecordData(record.data);
-    var actor = actorInput.value.trim();
-    var payload = {
-      type: "leave.approved",
-      subject: record.subject,
-      data: data,
-    };
-    if (actor) payload.actor = actor;
-
-    approvingSubject = record.subject;
+    decidingId = req.id;
     loadRecent();
-    sendPost("/api/records", payload)
+    sendPost("/api/leave-requests/" + encodeURIComponent(String(req.id)) + "/" + action, {})
       .then(function () {
-        showMessage(noticeEl, "Leave approved. Delivery status updates below.");
+        showMessage(
+          noticeEl,
+          "Leave request #" + req.id + (action === "approve" ? " approved." : " rejected.")
+        );
       })
       .catch(function (err) {
         if (err && err.status === 401) {
           handleUnauthorized();
           return;
         }
-        showMessage(errorEl, "Error: " + (err && err.message ? err.message : "Could not approve leave."));
+        showMessage(errorEl, "Error: " + (err && err.message ? err.message : "Could not update leave request."));
       })
       .finally(function () {
-        approvingSubject = null;
+        decidingId = null;
         loadRecent();
       });
   }
@@ -556,10 +620,7 @@
       titleEl.textContent = "People & leave";
       document.title = (info && info.displayName ? info.displayName : "HR") + " - People & leave";
       return fetchCsrfToken()
-        .then(function () {
-          return readJson("/api/auth/me");
-        })
-        .then(showSignedIn)
+        .then(loadCurrentHrUser)
         .catch(function () {
           setAuthMode("login");
           showAuthScreen("");

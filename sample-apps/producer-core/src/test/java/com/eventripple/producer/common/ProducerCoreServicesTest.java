@@ -24,6 +24,7 @@ import com.eventripple.producer.record.dto.RecordResponse;
 import com.eventripple.producer.record.entity.BusinessRecord;
 import com.eventripple.producer.record.mapper.RecordMapper;
 import com.eventripple.producer.record.repository.BusinessRecordRepository;
+import com.eventripple.producer.record.service.RecordAccessPolicy;
 import com.eventripple.producer.record.service.RecordService;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -157,7 +158,7 @@ class ProducerCoreServicesTest {
 
         ProducerAuthService authService = mock(ProducerAuthService.class);
         when(authService.getByEmail("u@b.com")).thenReturn(new UserResponse(1L, "u@b.com", "Asha"));
-        RecordController controller = new RecordController(service, authService);
+        RecordController controller = new RecordController(service, authService, List.of());
         var auth = UsernamePasswordAuthenticationToken.authenticated("u@b.com", null, List.of());
 
         var res = controller.create(new CreateRecordRequest("mail.sent", "c@d.com", "   ", null, null, null), auth);
@@ -178,7 +179,7 @@ class ProducerCoreServicesTest {
         when(repo.findTop50ByOrderByIdDesc()).thenReturn(List.of(entry));
 
         OutboxService service = new OutboxService(repo, new OutboxMapper());
-        List<OutboxResponse> responses = new OutboxController(service).listRecent();
+        List<OutboxResponse> responses = new OutboxController(service, List.of()).listRecent();
 
         assertThat(responses).hasSize(1);
         assertThat(responses.get(0).recordId()).isEqualTo(10L);
@@ -188,6 +189,36 @@ class ProducerCoreServicesTest {
         assertThat(responses.get(0).lastError()).isNull();
         assertThat(responses.get(0).sentAt()).isNull();
         assertThat(responses.get(0).createdAt()).isEqualTo(now);
+    }
+
+    @Test
+    void recordAccessPolicyHooksAndDeniedHandlerWork() {
+        RecordAccessPolicy allowAll = new RecordAccessPolicy() {
+        };
+        RecordService recordService = mock(RecordService.class);
+        ProducerAuthService authService = mock(ProducerAuthService.class);
+        when(authService.getByEmail("u@b.com")).thenReturn(new UserResponse(1L, "u@b.com", "Asha"));
+        when(recordService.create(any(CreateRecordRequest.class))).thenReturn(
+                new RecordCreatedResponse(1L, "mail-1", "mail", OutboxStatus.PENDING));
+        when(recordService.listRecent()).thenReturn(List.of());
+
+        RecordController recordController = new RecordController(recordService, authService, List.of(allowAll));
+        var auth = UsernamePasswordAuthenticationToken.authenticated("u@b.com", null, List.of());
+        assertThat(recordController.create(new CreateRecordRequest("mail.sent", "s", "Asha", null, null, null), auth)
+                .getStatusCode().value()).isEqualTo(201);
+        assertThat(recordController.listRecent()).isEmpty();
+
+        OutboxService outboxService = mock(OutboxService.class);
+        when(outboxService.listRecent()).thenReturn(List.of());
+        OutboxController outboxController = new OutboxController(outboxService, List.of(allowAll));
+        assertThat(outboxController.listRecent()).isEmpty();
+
+        ProducerExceptionHandler handler = new ProducerExceptionHandler(
+                Clock.fixed(Instant.parse("2026-12-28T10:00:00Z"), ZoneOffset.UTC));
+        var denied = handler.handleRecordAccessDenied(
+                new RecordAccessPolicy.RecordAccessDeniedException("blocked"));
+        assertThat(denied.getStatusCode().value()).isEqualTo(403);
+        assertThat(denied.getBody().message()).isEqualTo("blocked");
     }
 
     @Test

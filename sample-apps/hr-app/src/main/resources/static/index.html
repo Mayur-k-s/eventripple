@@ -12,6 +12,7 @@
         <div id="app-title" class="brand">People &amp; leave</div>
         <div id="user-bar" class="user-bar" hidden>
           <span id="user-name" class="user-name"></span>
+          <span id="user-role" class="role-badge"></span>
           <button id="logout-button" type="button" class="link-btn">Log out</button>
         </div>
       </div>
@@ -24,7 +25,7 @@
 
       <section id="auth-section" class="auth-panel" aria-labelledby="auth-heading">
         <h1 id="auth-heading">Sign in</h1>
-        <p id="auth-subtitle" class="muted">Sign in to submit and approve leave requests.</p>
+        <p id="auth-subtitle" class="muted">Sign in to request or review leave. New accounts start as Employee.</p>
         <form id="auth-form" novalidate>
           <div id="auth-name-field" class="field" hidden>
             <label class="label" for="auth-name">Name *</label>
@@ -70,29 +71,26 @@
               <option value="Casual">Casual</option>
             </select>
           </div>
-          <div class="field">
-            <label class="label" for="leave-actor">Submitted by</label>
-            <input id="leave-actor" class="input" type="text" placeholder="HR coordinator" />
-          </div>
           <button id="leave-submit" type="submit" class="btn-primary">Request leave</button>
+          <p id="submitter-note" class="submitter-note"></p>
         </form>
 
         <section class="queue-section" aria-labelledby="pending-heading">
           <div class="section-head">
-            <h2 id="pending-heading">Pending leave (recent)</h2>
+            <h2 id="pending-heading">Pending leave requests</h2>
             <span id="pending-count" class="count">0</span>
           </div>
-          <p id="pending-empty" class="empty">No pending leave requests in recent records.</p>
+          <p id="pending-empty" class="empty">No pending leave requests.</p>
           <div id="pending-list" class="queue-list" hidden></div>
         </section>
 
-        <section class="queue-section" aria-labelledby="approved-heading">
+        <section class="queue-section" aria-labelledby="decided-heading">
           <div class="section-head">
-            <h2 id="approved-heading">Approved leave (recent)</h2>
-            <span id="approved-count" class="count">0</span>
+            <h2 id="decided-heading">Approved &amp; rejected leave</h2>
+            <span id="decided-count" class="count">0</span>
           </div>
-          <p id="approved-empty" class="empty">No approved leave requests in recent records.</p>
-          <div id="approved-list" class="queue-list" hidden></div>
+          <p id="decided-empty" class="empty">No decided leave requests yet.</p>
+          <div id="decided-list" class="queue-list" hidden></div>
         </section>
       </section>
     </main>
