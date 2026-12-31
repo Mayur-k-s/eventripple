@@ -18,10 +18,10 @@ export default defineConfig({
       exclude: ["**/*.test.{ts,tsx}", "src/test/**", "**/*.d.ts"],
       reporter: ["text", "html"],
       thresholds: {
-        lines: 90,
-        statements: 90,
+        lines: 95,
+        statements: 95,
         branches: 90,
-        functions: 90,
+        functions: 95,
       },
     },
   },
