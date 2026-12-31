@@ -1,47 +1,16 @@
-.badge {
+.appLabel {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  max-width: 100%;
-  padding: 2px var(--space-2);
-  border: 1px solid var(--color-source-neutral-border);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-source-neutral-bg);
-  color: var(--color-source-neutral-text);
-  font-size: var(--text-xs);
+  gap: 7px;
+  font-size: var(--text-sm);
   font-weight: var(--weight-medium);
-  line-height: 1.3;
+  color: var(--color-ink);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.billing {
-  background-color: var(--color-source-billing-bg);
-  border-color: var(--color-source-billing-border);
-  color: var(--color-source-billing-text);
-}
-
-.crm {
-  background-color: var(--color-source-crm-bg);
-  border-color: var(--color-source-crm-border);
-  color: var(--color-source-crm-text);
-}
-
-.support {
-  background-color: var(--color-source-support-bg);
-  border-color: var(--color-source-support-border);
-  color: var(--color-source-support-text);
-}
-
-.neutral {
-  background-color: var(--color-source-neutral-bg);
-  border-color: var(--color-source-neutral-border);
-  color: var(--color-source-neutral-text);
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
 }

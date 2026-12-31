@@ -6,11 +6,11 @@ describe("parseAndValidateToken", () => {
   it("rejects empty and blank tokens", () => {
     expect(parseAndValidateToken("")).toEqual({
       ok: false,
-      message: "Paste a token to continue.",
+      message: "Sign in to continue.",
     });
     expect(parseAndValidateToken("   ")).toEqual({
       ok: false,
-      message: "Paste a token to continue.",
+      message: "Sign in to continue.",
     });
   });
 

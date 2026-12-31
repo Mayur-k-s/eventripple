@@ -234,10 +234,19 @@ describe("apiClient", () => {
 
     spy.mockClear();
     spy.mockResolvedValueOnce(
-      mockJsonResponse({ hours: 24, from: "a", to: "b", buckets: [], total: 0 }),
+      mockJsonResponse({ hours: 72, from: "a", to: "b", buckets: [], total: 0 }),
+    );
+    await apiClient.getFeedAnalytics("tok", 24, undefined, 330);
+    expect(String(spy.mock.calls[0][0])).toBe("/api/feed/analytics?hours=24&offsetMinutes=330");
+
+    spy.mockClear();
+    spy.mockResolvedValueOnce(
+      mockJsonResponse({ hours: 72, from: "a", to: "b", buckets: [], total: 0 }),
     );
     await apiClient.getFeedAnalytics("tok");
-    expect(String(spy.mock.calls[0][0])).toBe("/api/feed/analytics?hours=24");
+    expect(String(spy.mock.calls[0][0])).toBe(
+      `/api/feed/analytics?hours=72&offsetMinutes=${-new Date().getTimezoneOffset()}`,
+    );
 
     spy.mockClear();
     spy.mockResolvedValueOnce(

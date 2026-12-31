@@ -1,90 +1,74 @@
 :root {
-  /* Colour roles */
-  --color-navy: #0d2c6e;
-  --color-navy-hover: #0a2359;
-  --color-navy-soft: #1a3f8f;
-  --color-navy-muted: #d2dcf2;          /* 9.52:1 on #0d2c6e */
-  --color-navy-divider: rgba(255, 255, 255, 0.16);
-  --color-navy-border: rgba(255, 255, 255, 0.28);
-  --color-navy-active-bg: rgba(255, 255, 255, 0.1);
-  --color-on-navy: #ffffff;             /* 13.10:1 on #0d2c6e */
-  --color-backdrop: rgba(13, 44, 110, 0.45);
-
-  --color-teal-accent: #00b3a4;         /* Non-text accent bars; 4.98:1 on #0d2c6e */
-  --color-teal-text: #006b63;           /* 6.40:1 on #ffffff */
-  --color-teal-tint: #e6f6f4;
-
-  --color-bg: #fafafa;
+  /* Core palette (EventRipple redesign) */
+  --color-ink: #101820;                 /* Primary text: 17.8:1 on #ffffff */
+  --color-muted: #53606b;               /* Secondary text: 6.45:1 on #ffffff */
+  --color-page: #ffffff;
   --color-surface: #ffffff;
-  --color-surface-subtle: #f3f5f8;
-  --color-border: #e7eaf0;
-  --color-border-strong: #c8d0df;
+  --color-hairline: #d9dfdd;            /* Structural borders & section rules */
+  --color-row-line: #e3e8e6;            /* Row dividers & chart gridlines */
+  --color-selected: #eef2f1;            /* Selected/active surface */
 
-  --color-text: #161922;                /* Event text: 17.55:1 on #ffffff */
-  --color-text-muted: #525c6e;          /* Time & details: 6.74:1 on #ffffff */
-
-  --color-error: #9e1c26;               /* 7.93:1 on #ffffff, 7.24:1 on #fdf2f2 */
+  --color-action: #1847c2;              /* Primary actions, links, focus ring: 7.77:1 on #fff */
+  --color-action-hover: #0f2f85;
+  --color-error: #a1121f;               /* Errors: 7.45:1 on #fff */
   --color-error-bg: #fdf2f2;
   --color-error-border: #e5b8bc;
+  --color-notable-bg: #ffe79a;          /* Notable highlight: #101820 on #ffe79a = 14.3:1 */
 
-  /* Source semantic roles (WCAG AA on tint and white; always paired with icon + text) */
-  --color-source-billing-text: #14532d;
-  --color-source-billing-accent: #15803d;
-  --color-source-billing-bg: #ecfdf5;
-  --color-source-billing-border: #a7f3d0;
+  --color-disabled-bg: #eef2f1;
+  --color-disabled-text: #53606b;
+  --color-backdrop: rgba(16, 24, 32, 0.45);
 
-  --color-source-crm-text: #4c1d95;
-  --color-source-crm-accent: #6d28d9;
-  --color-source-crm-bg: #f5f3ff;
-  --color-source-crm-border: #ddd6fe;
+  /* App colours (always paired with app name; text stays ink) */
+  --color-app-billing: #0e7a56;
+  --color-app-crm: #6b3fc4;
+  --color-app-support: #a85310;
+  --color-app-unknown: #53606b;
 
-  --color-source-support-text: #78350f;
-  --color-source-support-accent: #b45309;
-  --color-source-support-bg: #fffbeb;
-  --color-source-support-border: #fde68a;
+  /* Compatibility aliases for shared styles */
+  --color-bg: var(--color-page);
+  --color-surface-subtle: var(--color-selected);
+  --color-border: var(--color-row-line);
+  --color-border-strong: var(--color-hairline);
+  --color-text: var(--color-ink);
+  --color-text-muted: var(--color-muted);
 
-  --color-source-neutral-text: #334155;
-  --color-source-neutral-accent: #64748b;
-  --color-source-neutral-bg: #f1f5f9;
-  --color-source-neutral-border: #cbd5e1;
+  /* Typography: Schibsted Grotesk only */
+  --font-sans: "Schibsted Grotesk", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-body: var(--font-sans);
 
-  --color-disabled-bg: #eef0f4;
-  --color-disabled-text: #525c6e;
-
-  /* Type families: Sora ONLY for product name and page titles */
-  --font-heading: "Sora", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-body: "DM Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
-
-  /* Type scale: strictly 5 sizes (no 12px) */
-  --text-xs: 13px;
-  --text-sm: 15px;
+  --text-xs: 12px;
+  --text-sm: 14px;
   --text-md: 16px;
+  --text-feed: 17px;
   --text-lg: 18px;
-  --text-xl: 24px;
+  --text-xl: 30px;
 
-  /* Type weights: strictly 3 weights */
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
+  --weight-bold: 700;
 
-  /* Spacing scale: strictly 4, 8, 12, 16, 24, 32, 48 */
+  /* Spacing scale */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
+  --space-7: 28px;
   --space-8: 32px;
+  --space-10: 40px;
   --space-12: 48px;
 
-  /* Radii (flat, <= 4px) */
-  --radius-sm: 2px;
-  --radius-md: 4px;
+  /* Radii */
+  --radius-control: 6px;
+  --radius-bar: 4px;
+  --radius-square: 3px;
 
   /* Layout */
-  --rail-width: 240px;
-  --topbar-height: 56px;
+  --topbar-height: 64px;
   --touch-target: 44px;
-  --content-max-width: 1040px;
-  --col-time: 56px;
-  --col-source: 140px;
+  --page-padding-x: 40px;
 }
