@@ -30,18 +30,24 @@
         <p id="auth-subtitle" class="muted">Sign in to update customers and won deals.</p>
         <form id="auth-form" class="auth-form" novalidate>
           <div id="auth-name-field" class="field" hidden>
-            <label class="label" for="auth-name">Name</label>
-            <input id="auth-name" class="input" type="text" autocomplete="name" maxlength="128" />
+            <label class="label" for="auth-name">Name *</label>
+            <input id="auth-name" class="input" type="text" autocomplete="name" maxlength="128" required />
           </div>
           <div class="field">
-            <label class="label" for="auth-email">Email</label>
-            <input id="auth-email" class="input" type="email" autocomplete="email" maxlength="255" />
+            <label class="label" for="auth-email">Email *</label>
+            <input id="auth-email" class="input" type="email" autocomplete="email" maxlength="255" required />
           </div>
           <div class="field">
-            <label class="label" for="auth-password">Password</label>
-            <input id="auth-password" class="input" type="password" autocomplete="current-password" maxlength="72" />
-            <span id="auth-password-hint" class="hint" hidden>Use 8 to 72 UTF-8 bytes.</span>
+            <label class="label" for="auth-password">Password *</label>
+            <input id="auth-password" class="input" type="password" autocomplete="current-password" maxlength="72" required />
+            <ul id="auth-password-rules" class="pw-rules" aria-label="Password requirements" aria-live="polite" hidden>
+              <li id="rule-length" class="pw-rule" data-met="false">8 to 72 characters</li>
+              <li id="rule-letter" class="pw-rule" data-met="false">At least one letter (A–Z or a–z)</li>
+              <li id="rule-number" class="pw-rule" data-met="false">At least one number (0–9)</li>
+              <li id="rule-special" class="pw-rule" data-met="false">At least one special character (e.g. !@#$%)</li>
+            </ul>
           </div>
+          <p id="auth-pending-hint" class="pw-pending" role="status" hidden>Fill in all required fields and meet every password rule to create your account.</p>
           <div class="auth-actions">
             <button id="auth-submit" type="submit" class="btn-primary">Sign in</button>
             <button id="auth-switch" type="button" class="btn-secondary">Create account</button>
@@ -58,8 +64,8 @@
 
           <form id="customer-form" class="stage-form" novalidate>
             <div class="field">
-              <label class="label" for="customer-name">Customer name</label>
-              <input id="customer-name" class="input" type="text" placeholder="Globex" autocomplete="off" />
+              <label class="label" for="customer-name">Customer name *</label>
+              <input id="customer-name" class="input" type="text" placeholder="Globex" autocomplete="off" required />
             </div>
             <div class="field">
               <label class="label" for="customer-actor">Added by</label>
@@ -80,13 +86,13 @@
 
           <form id="deal-form" class="stage-form" novalidate>
             <div class="field">
-              <label class="label" for="deal-name">Deal or account</label>
-              <input id="deal-name" class="input" type="text" placeholder="Initech" autocomplete="off" />
+              <label class="label" for="deal-name">Deal or account *</label>
+              <input id="deal-name" class="input" type="text" placeholder="Initech" autocomplete="off" required />
             </div>
             <div class="deal-row">
               <div class="field">
-                <label class="label" for="deal-amount">Value</label>
-                <input id="deal-amount" class="input" type="text" inputmode="decimal" value="25000" autocomplete="off" />
+                <label class="label" for="deal-amount">Value *</label>
+                <input id="deal-amount" class="input" type="text" inputmode="decimal" value="25000" autocomplete="off" required />
               </div>
               <div class="field deal-currency">
                 <label class="label" for="deal-currency">Currency</label>

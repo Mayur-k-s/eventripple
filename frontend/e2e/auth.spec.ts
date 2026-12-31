@@ -22,15 +22,16 @@ test("dashboard auth: register enforces USER role, login handles errors/expiry, 
   await page.goto("/register");
   await expect(page.getByRole("heading", { name: "Create account" })).toBeVisible();
 
-  // Short password rejected client-side.
+  // Short password fails live checklist; Create account button stays hidden until valid.
   await page.locator("#register-name").fill(newName);
   await page.locator("#register-email").fill(newEmail);
-  await page.locator("#register-password").fill("short");
-  await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page.getByText("Password must be between 8 and 72 bytes.")).toBeVisible();
+  await page.locator("#register-password").fill("short1!");
+  await expect(page.getByRole("button", { name: "Create account" })).toHaveCount(0);
+  await expect(page.getByText("8 to 72 characters")).toBeVisible();
 
-  // Valid registration lands on Live feed as Member (USER).
+  // Valid registration reveals Create account and lands on Live feed as Member (USER).
   await page.locator("#register-password").fill(password);
+  await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("region", { name: "Activity today" })).toBeVisible();
   await expect(page.getByText(newName)).toBeVisible();

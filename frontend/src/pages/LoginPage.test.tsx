@@ -46,8 +46,8 @@ describe("LoginPage", () => {
     expect(screen.getByText(/Enter your password\./)).toBeInTheDocument();
 
     // 401
-    await user.type(screen.getByLabelText("Email"), "asha@example.com");
-    await user.type(screen.getByLabelText("Password"), "wrong-password");
+    await user.type(screen.getByLabelText("Email *"), "asha@example.com");
+    await user.type(screen.getByLabelText("Password *"), "wrong-password");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Invalid email or password.");
 

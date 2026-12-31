@@ -69,7 +69,7 @@ describe("RuleEditorPage (Feed wording)", () => {
     renderWithDataRouter("/rules");
 
     expect(await screen.findByText("Only admins can change rules.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Event type")).toBeDisabled();
+    expect(await screen.findByLabelText("Event type")).toBeDisabled();
     expect(screen.getByLabelText("Template")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "New rule" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();

@@ -182,7 +182,7 @@ export function EventDetailDrawer({ item, onClose }: EventDetailDrawerProps) {
                   <dd>{formatDateTime(detail.occurredAt)}</dd>
                   <dt>Received</dt>
                   <dd>{formatDateTime(detail.receivedAt)}</dd>
-                  <dt>Attempts</dt>
+                  <dt>Retries</dt>
                   <dd>{detail.attempts}</dd>
                   <dt>External ID</dt>
                   <dd>{detail.externalId}</dd>

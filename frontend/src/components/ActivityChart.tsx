@@ -10,11 +10,6 @@ function formatHourLabel(hour: number): string {
   return `${String(hour).padStart(2, "0")}:00`;
 }
 
-function formatDelta(diff: number): string {
-  if (diff === 0) return "same";
-  return diff > 0 ? `+${diff}` : String(diff);
-}
-
 export interface ActivityAppSeries {
   id: string;
   name: string;
@@ -270,18 +265,19 @@ export function ActivityChart({
                   aria-hidden="true"
                 />
                 <span className={styles.appName}>{app.name}</span>{" "}
-                <span className={styles.appCount}>{app.todaySoFar}</span>{" "}
-                <span className={styles.appDelta}>{formatDelta(app.diff)}</span>
+                <span className={styles.appCount}>{app.todaySoFar}</span>
               </button>
             );
           })}
         </div>
 
         <div className={styles.metaControls}>
-          <span className={styles.yesterdayKey}>
-            <span className={styles.yesterdayLine} aria-hidden="true" />
-            Same hour yesterday
-          </span>
+          {!showTable ? (
+            <span className={styles.yesterdayKey}>
+              <span className={styles.yesterdayLine} aria-hidden="true" />
+              Same hour yesterday
+            </span>
+          ) : null}
           <button
             type="button"
             className={styles.tableToggle}
@@ -317,15 +313,25 @@ export function ActivityChart({
               <tr>
                 <th className={styles.thLeft}>Hour</th>
                 {summary.apps.map((app) => (
-                  <th key={app.id}>{app.name}</th>
+                  <th key={app.id}>
+                    <span className={styles.thApp}>
+                      <span
+                        className={styles.thSwatch}
+                        style={{ backgroundColor: app.color }}
+                        aria-hidden="true"
+                      />
+                      {app.name}
+                    </span>
+                  </th>
                 ))}
+                <th>Total</th>
                 <th>Yesterday</th>
               </tr>
             </thead>
             <tbody>
               {nonEmptyHours.length === 0 ? (
                 <tr>
-                  <td colSpan={summary.apps.length + 2} className={styles.tdEmpty}>
+                  <td colSpan={summary.apps.length + 3} className={styles.tdEmpty}>
                     No events recorded today or yesterday.
                   </td>
                 </tr>
@@ -341,6 +347,9 @@ export function ActivityChart({
                         {app.today[h]}
                       </td>
                     ))}
+                    <td className={`table-num ${styles.tdTotal}`}>
+                      {hourTotals[h]}
+                    </td>
                     <td className="table-num">{prevHourTotals[h]}</td>
                   </tr>
                 ))

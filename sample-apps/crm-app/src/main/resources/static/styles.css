@@ -126,17 +126,23 @@ select:focus-visible {
 
 .auth-panel {
   max-width: 440px;
-  padding: 24px 0;
+  margin: 40px auto;
+  background-color: var(--bg);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--accent);
+  border-radius: 6px;
+  padding: 32px;
 }
 
 .section-heading {
   margin: 0 0 6px;
-  font-size: 24px;
+  font-size: 26px;
   font-weight: 700;
+  letter-spacing: -0.015em;
 }
 
 .muted {
-  margin: 0 0 20px;
+  margin: 0 0 22px;
   font-size: 14px;
   color: var(--muted);
 }
@@ -144,13 +150,65 @@ select:focus-visible {
 .auth-form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
+}
+
+.pw-rules {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  background-color: var(--tint);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pw-rule {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pw-rule::before {
+  content: "○";
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.pw-rule[data-met="true"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.pw-rule[data-met="true"]::before {
+  content: "✓";
+}
+
+.pw-pending {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+  text-align: center;
 }
 
 .auth-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 10px;
+  padding-top: 4px;
+}
+
+.auth-actions button {
+  width: 100%;
 }
 
 .board {
@@ -343,6 +401,11 @@ select:focus-visible {
 
   .container {
     padding: 20px 16px 40px;
+  }
+
+  .auth-panel {
+    margin: 16px auto;
+    padding: 22px 18px;
   }
 
   .deal-row {

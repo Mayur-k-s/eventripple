@@ -22,7 +22,12 @@
   var authNameInput = document.getElementById("auth-name");
   var authEmailInput = document.getElementById("auth-email");
   var authPasswordInput = document.getElementById("auth-password");
-  var authPasswordHint = document.getElementById("auth-password-hint");
+  var authPasswordRulesEl = document.getElementById("auth-password-rules");
+  var ruleLengthEl = document.getElementById("rule-length");
+  var ruleLetterEl = document.getElementById("rule-letter");
+  var ruleNumberEl = document.getElementById("rule-number");
+  var ruleSpecialEl = document.getElementById("rule-special");
+  var authPendingHintEl = document.getElementById("auth-pending-hint");
   var authSubmitBtn = document.getElementById("auth-submit");
   var authSwitchBtn = document.getElementById("auth-switch");
 
@@ -193,6 +198,58 @@
     return { text: "Waiting to send", cls: "entry-status status-pending" };
   }
 
+  function parseRecordData(raw) {
+    if (!raw) return {};
+    if (typeof raw === "object") return raw;
+    if (typeof raw === "string") {
+      try {
+        var parsed = JSON.parse(raw);
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch (err) {
+        return {};
+      }
+    }
+    return {};
+  }
+
+  function evaluatePasswordChecks(pw) {
+    var bytes = utf8ByteLength(pw);
+    return {
+      length: pw.length >= MIN_PASSWORD_BYTES && bytes <= MAX_PASSWORD_BYTES,
+      letter: /[A-Za-z]/.test(pw),
+      number: /[0-9]/.test(pw),
+      special: /[^A-Za-z0-9\s]/.test(pw),
+    };
+  }
+
+  function isValidEmail(val) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim());
+  }
+
+  function updateRegisterReadiness() {
+    var isReg = authMode === "register";
+    var checks = evaluatePasswordChecks(authPasswordInput.value);
+    ruleLengthEl.setAttribute("data-met", String(checks.length));
+    ruleLetterEl.setAttribute("data-met", String(checks.letter));
+    ruleNumberEl.setAttribute("data-met", String(checks.number));
+    ruleSpecialEl.setAttribute("data-met", String(checks.special));
+
+    if (!isReg) {
+      authSubmitBtn.hidden = false;
+      authPendingHintEl.hidden = true;
+      return;
+    }
+    var ready =
+      authNameInput.value.trim().length > 0 &&
+      isValidEmail(authEmailInput.value) &&
+      checks.length &&
+      checks.letter &&
+      checks.number &&
+      checks.special;
+    authSubmitBtn.hidden = !ready;
+    authPendingHintEl.hidden = ready;
+  }
+
   function renderEntries(records, outbox) {
     var outboxByRecord = new Map();
     outbox.forEach(function (entry) {
@@ -240,7 +297,7 @@
 
       var amountEl = document.createElement("div");
       amountEl.className = "entry-amount";
-      var data = record.data || {};
+      var data = parseRecordData(record.data);
       if (data.amount !== undefined && data.amount !== null && data.amount !== "") {
         amountEl.textContent = formatMoney(data.amount, data.currency);
       } else {
@@ -293,11 +350,12 @@
       ? "Register an account to record payments and invoices."
       : "Sign in to record payments and invoices.";
     authNameFieldEl.hidden = !isReg;
-    authPasswordHint.hidden = !isReg;
+    authPasswordRulesEl.hidden = !isReg;
     authPasswordInput.setAttribute("autocomplete", isReg ? "new-password" : "current-password");
     authSubmitBtn.textContent = isReg ? "Create account" : "Sign in";
     authSwitchBtn.textContent = isReg ? "Sign in instead" : "Create account";
     showMessage(errorEl, "");
+    updateRegisterReadiness();
   }
 
   function showAuthScreen(message) {
@@ -364,9 +422,9 @@
       return;
     }
     if (authMode === "register") {
-      var bytes = utf8ByteLength(password);
-      if (bytes < MIN_PASSWORD_BYTES || bytes > MAX_PASSWORD_BYTES) {
-        showMessage(errorEl, "Error: Password must be between 8 and 72 UTF-8 bytes.");
+      var pwChecks = evaluatePasswordChecks(password);
+      if (!pwChecks.length || !pwChecks.letter || !pwChecks.number || !pwChecks.special) {
+        showMessage(errorEl, "Error: Meet all password requirements before creating an account.");
         return;
       }
     }
@@ -482,6 +540,9 @@
   currencySelect.addEventListener("change", updateCurrencySymbol);
   billingFormEl.addEventListener("submit", handleBillingSubmit);
   authFormEl.addEventListener("submit", handleAuthSubmit);
+  authNameInput.addEventListener("input", updateRegisterReadiness);
+  authEmailInput.addEventListener("input", updateRegisterReadiness);
+  authPasswordInput.addEventListener("input", updateRegisterReadiness);
   authSwitchBtn.addEventListener("click", function () {
     showMessage(noticeEl, "");
     setAuthMode(authMode === "login" ? "register" : "login");

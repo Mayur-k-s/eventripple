@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, apiClient } from "../api/client";
@@ -6,7 +6,7 @@ import { futureExp, makeFakeJwt } from "../test/jwtHelper";
 import { renderWithDataRouter } from "../test/renderApp";
 
 describe("RegisterPage", () => {
-  it("validates fields and password byte length, handles 409/429/field errors, and registers", async () => {
+  it("shows live password checks, reveals Create account only when valid, handles 409/field errors, and registers", async () => {
     const token = makeFakeJwt({
       sub: "new@example.com",
       name: "Neha",
@@ -29,9 +29,9 @@ describe("RegisterPage", () => {
       });
     vi.spyOn(apiClient, "getFeed").mockResolvedValue({ items: [], nextCursor: null, watermark: 0 });
     vi.spyOn(apiClient, "getFeedAnalytics").mockResolvedValue({
-      hours: 24,
+      hours: 72,
       from: "2026-12-28T10:00:00Z",
-      to: "2026-12-29T10:00:00Z",
+      to: "2026-12-31T10:00:00Z",
       buckets: [],
       total: 0,
     });
@@ -43,24 +43,43 @@ describe("RegisterPage", () => {
     const user = userEvent.setup();
     renderWithDataRouter("/register");
 
-    await user.click(screen.getByRole("button", { name: "Create account" }));
+    // Old byte hint is gone; Create account button stays hidden until all required fields and rules pass.
+    expect(screen.queryByText(/UTF-8 bytes/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create account" })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Fill in all required fields and meet every password rule/),
+    ).toBeInTheDocument();
+
+    // Direct form submit (e.g., pressing Enter) still enforces all mandatory fields & password rules.
+    fireEvent.submit(document.querySelector("form")!);
     expect(screen.getByText(/Enter your name\./)).toBeInTheDocument();
-    expect(screen.getByText(/Enter your email address\./)).toBeInTheDocument();
-    expect(screen.getByText(/Enter a password\./)).toBeInTheDocument();
+    expect(screen.getByText(/Enter a valid email address\./)).toBeInTheDocument();
+    expect(screen.getByText(/Meet all password requirements below\./)).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText("Full name"), "Neha");
-    await user.type(screen.getByLabelText("Email"), "new@example.com");
-    await user.type(screen.getByLabelText("Password"), "short");
-    await user.click(screen.getByRole("button", { name: "Create account" }));
-    expect(screen.getByText(/Password must be between 8 and 72 bytes\./)).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Full name *"), "Neha");
+    expect(screen.queryByText(/Enter your name\./)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Email *"), "new@example.com");
+    expect(screen.queryByText(/Enter a valid email address\./)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Password *"), "short1!");
+    expect(screen.queryByText(/Meet all password requirements below\./)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create account" })).not.toBeInTheDocument();
+    expect(screen.getByText("8 to 72 characters").closest("li")).toHaveAttribute("data-met", "false");
+    expect(screen.getByText(/At least one letter/).closest("li")).toHaveAttribute("data-met", "true");
+    expect(screen.getByText(/At least one number/).closest("li")).toHaveAttribute("data-met", "true");
+    expect(screen.getByText(/At least one special/).closest("li")).toHaveAttribute("data-met", "true");
 
-    await user.clear(screen.getByLabelText("Password"));
-    await user.type(screen.getByLabelText("Password"), "safe-password-1");
-    await user.click(screen.getByRole("button", { name: "Create account" }));
+    await user.clear(screen.getByLabelText("Password *"));
+    await user.type(screen.getByLabelText("Password *"), "Safe-Pass1!");
+    const submitBtn = screen.getByRole("button", { name: "Create account" });
+    expect(submitBtn).toBeVisible();
+
+    await user.click(submitBtn);
     expect(await screen.findByRole("alert")).toHaveTextContent("already exists");
 
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect(await screen.findByText(/must be a valid email address/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Email *"), "m");
+    expect(screen.queryByText(/must be a valid email address/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect(await screen.findByRole("link", { name: "Live feed" })).toBeInTheDocument();

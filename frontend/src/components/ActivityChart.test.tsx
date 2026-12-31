@@ -55,10 +55,11 @@ describe("ActivityChart", () => {
     // Dynamic app list includes unknown source "Warehouse"
     const allBtn = screen.getByRole("button", { name: "All apps" });
     expect(allBtn).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: /Billing 4 \+2/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /CRM 6 \+6/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Support 1 \+1/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Warehouse 2 \+2/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Billing 4/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /CRM 6/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Support 1/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Warehouse 2/ })).toBeInTheDocument();
+    expect(screen.queryByText(/\+2/)).not.toBeInTheDocument();
 
     // Busiest hour label
     expect(screen.getByText("Busiest: 8")).toBeInTheDocument();
@@ -72,7 +73,7 @@ describe("ActivityChart", () => {
     fireEvent.mouseLeave(currentSlot.parentElement!.parentElement!);
 
     // Clicking legend button filters to that app
-    await user.click(screen.getByRole("button", { name: /CRM 6 \+6/ }));
+    await user.click(screen.getByRole("button", { name: /CRM 6/ }));
     expect(onSelect).toHaveBeenCalledWith("crm");
 
     // Clicking bar segment also filters to that app
@@ -158,7 +159,7 @@ describe("ActivityChart", () => {
       />,
     );
     expect(screen.getByText("4 events").closest("p")).toHaveTextContent("from Billing today");
-    await user.click(screen.getByRole("button", { name: /Billing 4 \+2/ }));
+    await user.click(screen.getByRole("button", { name: /Billing 4/ }));
     expect(onSelect).toHaveBeenCalledWith("");
   });
 });

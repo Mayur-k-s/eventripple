@@ -77,8 +77,9 @@ export function LoginPage() {
               id="login-email"
               name="email"
               type="email"
-              label="Email"
+              label="Email *"
               autoComplete="email"
+              required
               error={fieldErrors.email}
               value={email}
               onChange={(event) => {
@@ -94,8 +95,9 @@ export function LoginPage() {
               id="login-password"
               name="password"
               type="password"
-              label="Password"
+              label="Password *"
               autoComplete="current-password"
+              required
               error={fieldErrors.password}
               value={password}
               onChange={(event) => {

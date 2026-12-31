@@ -65,11 +65,6 @@
   color: var(--color-ink);
 }
 
-.appDelta {
-  font-size: 13px;
-  color: var(--color-muted);
-}
-
 .metaControls {
   display: flex;
   flex-wrap: wrap;
@@ -244,42 +239,48 @@
   position: absolute;
   top: 0;
   z-index: 5;
-  width: 196px;
-  padding: 10px 12px;
-  background-color: var(--color-ink);
-  color: #ffffff;
+  width: 204px;
+  padding: 12px 14px;
+  background-color: var(--color-page);
+  color: var(--color-ink);
+  border: 1px solid var(--color-hairline);
+  border-top: 2px solid var(--color-ink);
   border-radius: var(--radius-control);
   font-size: 13px;
+  line-height: 1.4;
   pointer-events: none;
 }
 
 .tooltipTitle {
   font-weight: var(--weight-bold);
-  margin-bottom: 4px;
+  color: var(--color-ink);
+  margin-bottom: 8px;
 }
 
 .tooltipRow {
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 2px 0;
 }
 
 .tooltipSwatch {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
   border-radius: 2px;
-  outline: 1px solid #ffffff;
   flex-shrink: 0;
 }
 
 .tooltipName {
   flex: 1;
+  color: var(--color-ink);
 }
 
 .tooltipFooter {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--color-muted);
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-row-line);
+  color: var(--color-muted);
 }
 
 .xTicks {
@@ -297,29 +298,59 @@
 }
 
 .tableScroll {
-  max-height: 260px;
+  max-height: 300px;
   overflow: auto;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-control);
 }
 
 .table {
   width: 100%;
-  max-width: 680px;
   border-collapse: collapse;
   font-size: var(--text-sm);
   text-align: right;
 }
 
 .table thead tr {
-  border-bottom: 1px solid var(--color-ink);
+  background-color: var(--color-selected);
+  border-bottom: 1px solid var(--color-hairline);
 }
 
-.table th,
+.table th {
+  padding: 10px 16px;
+  font-weight: var(--weight-semibold);
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
 .table td {
-  padding: 6px 12px 6px 0;
+  padding: 12px 16px;
+  color: var(--color-ink);
+}
+
+.thApp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.thSwatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.tdTotal {
+  font-weight: var(--weight-semibold);
 }
 
 .table tbody tr {
   border-bottom: 1px solid var(--color-row-line);
+}
+
+.table tbody tr:last-child {
+  border-bottom: 0;
 }
 
 .thLeft,

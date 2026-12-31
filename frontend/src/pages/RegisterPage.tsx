@@ -1,14 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { Check, Circle } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import { RippleMark } from "../components/AppShell";
 import { Button } from "../components/Button";
 import { Input } from "../components/Input";
+import {
+  evaluatePassword,
+  isPasswordValid,
+  isValidEmailFormat,
+} from "../lib/password";
 import styles from "./AuthPage.module.css";
-
-function utf8ByteLength(value: string): number {
-  return new TextEncoder().encode(value).length;
-}
 
 export function RegisterPage() {
   const { register } = useAuth();
@@ -19,6 +21,13 @@ export function RegisterPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
+  const checks = evaluatePassword(password);
+  const passwordReady = isPasswordValid(password);
+  const canCreate =
+    displayName.trim().length > 0 &&
+    isValidEmailFormat(email) &&
+    passwordReady;
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
@@ -26,14 +35,11 @@ export function RegisterPage() {
     if (!displayName.trim()) {
       nextErrors.displayName = "Enter your name.";
     }
-    if (!email.trim()) {
-      nextErrors.email = "Enter your email address.";
+    if (!isValidEmailFormat(email)) {
+      nextErrors.email = "Enter a valid email address.";
     }
-    const bytes = utf8ByteLength(password);
-    if (!password) {
-      nextErrors.password = "Enter a password.";
-    } else if (bytes < 8 || bytes > 72) {
-      nextErrors.password = "Password must be between 8 and 72 bytes.";
+    if (!passwordReady) {
+      nextErrors.password = "Meet all password requirements below.";
     }
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
@@ -86,8 +92,9 @@ export function RegisterPage() {
               id="register-name"
               name="displayName"
               type="text"
-              label="Full name"
+              label="Full name *"
               autoComplete="name"
+              required
               error={fieldErrors.displayName}
               value={displayName}
               onChange={(event) => {
@@ -103,8 +110,9 @@ export function RegisterPage() {
               id="register-email"
               name="email"
               type="email"
-              label="Email"
+              label="Email *"
               autoComplete="email"
+              required
               error={fieldErrors.email}
               value={email}
               onChange={(event) => {
@@ -116,33 +124,65 @@ export function RegisterPage() {
               disabled={submitting}
             />
 
-            <Input
-              id="register-password"
-              name="password"
-              type="password"
-              label="Password"
-              hint="8 to 72 bytes. New accounts start as member."
-              autoComplete="new-password"
-              error={fieldErrors.password}
-              value={password}
-              onChange={(event) => {
-                setPassword(event.target.value);
-                if (fieldErrors.password) {
-                  setFieldErrors((prev) => ({ ...prev, password: "" }));
-                }
-              }}
-              disabled={submitting}
-            />
+            <div className={styles.passwordBlock}>
+              <Input
+                id="register-password"
+                name="password"
+                type="password"
+                label="Password *"
+                autoComplete="new-password"
+                required
+                error={fieldErrors.password}
+                value={password}
+                onChange={(event) => {
+                  setPassword(event.target.value);
+                  if (fieldErrors.password) {
+                    setFieldErrors((prev) => ({ ...prev, password: "" }));
+                  }
+                }}
+                disabled={submitting}
+              />
 
-            <Button
-              type="submit"
-              variant="primary"
-              className={styles.submitButton}
-              loading={submitting}
-              loadingLabel="Creating account..."
-            >
-              Create account
-            </Button>
+              <ul
+                className={styles.passwordChecklist}
+                aria-label="Password requirements"
+                aria-live="polite"
+              >
+                {checks.map((rule) => (
+                  <li
+                    key={rule.id}
+                    className={[
+                      styles.passwordRule,
+                      rule.met ? styles.passwordRuleMet : styles.passwordRuleUnmet,
+                    ].join(" ")}
+                    data-met={rule.met ? "true" : "false"}
+                  >
+                    {rule.met ? (
+                      <Check size={14} strokeWidth={2.5} aria-hidden="true" />
+                    ) : (
+                      <Circle size={12} strokeWidth={2} aria-hidden="true" />
+                    )}
+                    <span>{rule.label}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {canCreate ? (
+              <Button
+                type="submit"
+                variant="primary"
+                className={styles.submitButton}
+                loading={submitting}
+                loadingLabel="Creating account..."
+              >
+                Create account
+              </Button>
+            ) : (
+              <p className={styles.pendingHint} role="status">
+                Fill in all required fields and meet every password rule to create your account.
+              </p>
+            )}
           </form>
 
           <p className={styles.switchRow}>
