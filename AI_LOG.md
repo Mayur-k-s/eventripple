@@ -971,6 +971,49 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
   - PIT mutation testing and Playwright E2E were not re-run in this pass (still need a separate run if desired).
   - `demo/` remains untracked (not part of this task).
 
+### Update `demo/` Docs for Mail & HR Sample Apps
+- **Goal / what was asked:** Update only the newly added changes inside `demo/`.
+- **What was built:**
+  - Updated `demo/start-stop.md` with `mail-app` (`8094`, `MAIL_PORT`, `MAIL_SERVICE_TOKEN`), `hr-app` (`8095`, `HR_PORT`, `HR_SERVICE_TOKEN`), and 10 wording templates in Compose/dev commands and URL tables.
+  - Updated `demo/database.md` with `sample_mail` (`mail_app` / `MAIL_DB_PASSWORD`), `sample_hr` (`hr_app` / `HR_DB_PASSWORD`), live Demo MySQL row counts (`sample_mail` and `sample_hr`: `business_record` 2, `flyway_schema_history` 2, `producer_outbox` 2, `producer_user` 1), and read-only Prisma Studio commands on ports `5561` and `5562`.
+- **How it was verified:** Queried `eventripple-demo-mysql-1` `information_schema.tables` (`table_rows`) directly via `docker exec` (exited `0`).
+- **Problems and fixes:** None.
+- **Design decisions:** Left all existing unrelated sections of `demo/start-stop.md` and `demo/database.md` unchanged.
+- **Changes of plan:** None.
+- **Still pending:** `demo/` and this `AI_LOG.md` update remain uncommitted locally.
+
+### Full `eventripple-demo` Integration for Mail & HR + Container Log Path Fix
+- **Goal / what was asked:** Integrate `mail-app` (`8094`) and `hr-app` (`8095`) into the live `eventripple-demo` stack so they work identically to `billing-app`, `crm-app`, and `support-app` (including dashboard, templates, and Prisma Studio).
+- **What was built:**
+  - `backend/Dockerfile` and `sample-apps/Dockerfile`: added `RUN mkdir -p /app/logs && chown eventripple:eventripple /app/logs` so non-root `USER eventripple` can write rolling Logback files.
+  - `docker-compose.yml`: added writable `LOG_FILE` env vars under `/tmp/` for `app1`, `app2`, `billing-app`, `crm-app`, `support-app`, `mail-app`, and `hr-app` so existing built images started without a second rebuild.
+  - Rebuilt all 8 `eventripple-demo` images sequentially (`COMPOSE_PARALLEL_LIMIT=1`) and started all 10 containers with fresh 7-day tokens (`JWT_TTL_SECONDS=604800`, never printed).
+  - Started read-only host Prisma Studio (`7.10.0`) viewers for `sample_mail` (`http://localhost:5561`) and `sample_hr` (`http://localhost:5562`) alongside existing `5556`–`5560`.
+- **How it was verified (real results):**
+  - `docker ps` + `/actuator/health`: all **10/10** containers `healthy`; ports `8088`, `8091`, `8092`, `8093`, `8094`, `8095` all return `UP`.
+  - `scripts/seed-sample-templates.mjs` against `http://127.0.0.1:8088`: created missing `customer.added`; all 10 wording templates present.
+  - Verified `/api/app-info` and `id="app-title"` across all 5 apps (`Billing`, `CRM`, `Support`, `Mail`, `HR`).
+  - `GET /api/feed/analytics?hours=72&offsetMinutes=330` returned all 5 sources (`billing: 6, crm: 6, support: 2, hr: 2, mail: 2`).
+  - Submitted live events to containerized `mail-app` (`8094`: `mail.sent`) and `hr-app` (`8095`: `leave.approved`); both reached `SENT 1` (`mail-86b00a6d-3337-451e-a326-41a38e74bf55`, `hr-6fa69142-fd68-4599-a95c-0359ea4e7e3e`).
+  - Verified all 7 Prisma Studio ports (`5556`–`5562`) return HTTP `200`.
+- **Problems and fixes:**
+  - Parallel uncached Maven builds initially hit a transient Maven Central truncated transfer on `hibernate-core`; building services sequentially (`COMPOSE_PARALLEL_LIMIT=1`) succeeded for all 8 images (`nginx` `2.1s`, `app1` `427.9s`, `app2` `2.3s`, `mail-app` `154.9s`, `hr-app` `340.1s`, `billing-app` `122.6s`).
+  - Newly built `app2` failed startup with `FileNotFoundException: logs/eventripple-activity-feed.log` because `/app` is root-owned under `USER eventripple`; fixed both Dockerfiles and set `LOG_FILE=/tmp/...` in `docker-compose.yml`.
+- **Still pending:** Local edits to `backend/Dockerfile`, `sample-apps/Dockerfile`, `docker-compose.yml`, `demo/`, and `AI_LOG.md` are uncommitted (not pushed).
+
+### Fix Missing `[hidden]` CSS Rule & Polish Layout on `mail-app` and `hr-app`
+- **Goal / what was asked:** Fix the screenshot-reported bug on `mail-app` (`8094`) and `hr-app` (`8095`) where `hidden` elements (workspace, `Log out`, `Name`, password rules) all rendered visible before login, and give both apps proper layouts matching the other sample apps.
+- **What was built:**
+  - `sample-apps/mail-app/src/main/resources/static/styles.css`: added `[hidden] { display: none !important; }`, `overflow-x: clip`, button hover states, wider `1080px` container, and a two-column desktop workspace (`Send an email` / `Log a bounce` panel left, `Recent messages` right; single column below `820px`).
+  - `sample-apps/hr-app/src/main/resources/static/styles.css`: added `[hidden] { display: none !important; }`, `overflow-x: clip`, button hover states, wider `1080px` container, and an aligned `Request leave` grid bar (single column below `820px`).
+  - `MailWebMvcTest.java` and `HrWebMvcTest.java`: added assertions verifying `/styles.css` contains `[hidden]` and `display: none !important`.
+- **How it was verified (real results):**
+  - `./mvnw -B -am test -pl mail-app,hr-app -Dtest=MailWebMvcTest,HrWebMvcTest,MailApplicationConfigTest,HrApplicationConfigTest,MailArchitectureTest,HrArchitectureTest -Dsurefire.failIfNoSpecifiedTests=false`: `mail-app` `4/4`, `hr-app` `4/4` passed.
+  - Rebuilt and restarted `mail-app` (`103.7s`) and `hr-app` in `eventripple-demo`; both `Healthy` and serving `[hidden] { display: none !important; }` at `/styles.css`.
+  - Real Playwright verification + visual screenshot inspection (`1440px` & `360px`) on `http://127.0.0.1:8094` and `http://127.0.0.1:8095`: confirmed `wsHidden: true`, `userBarHidden: true`, `nameHidden: true`, `rulesHidden: true`, `btnHiddenBefore: true`, and `0px` horizontal overflow across login, register, desktop workspace, and `360px` mobile workspace.
+- **Problems and fixes:** Author `display: flex`/`display: grid` rules in `mail-app` and `hr-app` `styles.css` overrode the browser's user-agent `[hidden] { display: none; }`; fixed by matching `billing-app`/`crm-app`/`support-app` with `[hidden] { display: none !important; }`.
+- **Still pending:** Local changes to `mail-app`, `hr-app`, Dockerfiles, `docker-compose.yml`, `demo/`, and `AI_LOG.md` are uncommitted (not pushed).
+
 ---
 
 ## 5. Still pending

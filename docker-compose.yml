@@ -73,6 +73,7 @@ services:
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
       EVENTRIPPLE_NOTIFY_MODE: ${EVENTRIPPLE_NOTIFY_MODE:-mock}
+      LOG_FILE: /tmp/eventripple-activity-feed.log
 
   app2:
     profiles: ["full"]
@@ -105,6 +106,7 @@ services:
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
       EVENTRIPPLE_NOTIFY_MODE: ${EVENTRIPPLE_NOTIFY_MODE:-mock}
+      LOG_FILE: /tmp/eventripple-activity-feed.log
 
   nginx:
     profiles: ["full"]
@@ -146,6 +148,7 @@ services:
       BILLING_DB_PASSWORD: ${BILLING_DB_PASSWORD}
       BILLING_AGGREGATOR_URL: http://nginx:80
       BILLING_SERVICE_TOKEN: ${BILLING_SERVICE_TOKEN}
+      LOG_FILE: /tmp/billing-app.log
 
   crm-app:
     profiles: ["full"]
@@ -172,6 +175,7 @@ services:
       CRM_DB_PASSWORD: ${CRM_DB_PASSWORD}
       CRM_AGGREGATOR_URL: http://nginx:80
       CRM_SERVICE_TOKEN: ${CRM_SERVICE_TOKEN}
+      LOG_FILE: /tmp/crm-app.log
 
   support-app:
     profiles: ["full"]
@@ -198,6 +202,7 @@ services:
       SUPPORT_DB_PASSWORD: ${SUPPORT_DB_PASSWORD}
       SUPPORT_AGGREGATOR_URL: http://nginx:80
       SUPPORT_SERVICE_TOKEN: ${SUPPORT_SERVICE_TOKEN}
+      LOG_FILE: /tmp/support-app.log
 
   mail-app:
     profiles: ["full"]
@@ -224,6 +229,7 @@ services:
       MAIL_DB_PASSWORD: ${MAIL_DB_PASSWORD}
       MAIL_AGGREGATOR_URL: http://nginx:80
       MAIL_SERVICE_TOKEN: ${MAIL_SERVICE_TOKEN}
+      LOG_FILE: /tmp/mail-app.log
 
   hr-app:
     profiles: ["full"]
@@ -250,6 +256,7 @@ services:
       HR_DB_PASSWORD: ${HR_DB_PASSWORD}
       HR_AGGREGATOR_URL: http://nginx:80
       HR_SERVICE_TOKEN: ${HR_SERVICE_TOKEN}
+      LOG_FILE: /tmp/hr-app.log
 
 volumes:
   mysql-data:

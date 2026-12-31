@@ -46,7 +46,9 @@ class HrWebMvcTest {
 
         mockMvc.perform(get("/styles.css"))
                 .andExpect(status().isOk())
-                .andExpect(content().contentTypeCompatibleWith("text/css"));
+                .andExpect(content().contentTypeCompatibleWith("text/css"))
+                .andExpect(content().string(containsString("[hidden]")))
+                .andExpect(content().string(containsString("display: none !important")));
 
         mockMvc.perform(get("/app.js"))
                 .andExpect(status().isOk())

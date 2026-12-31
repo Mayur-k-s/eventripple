@@ -25,6 +25,7 @@ ENV HEALTH_PORT=${HEALTH_PORT}
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/* \
     && groupadd --system eventripple && useradd --system --gid eventripple eventripple
 WORKDIR /app
+RUN mkdir -p /app/logs && chown eventripple:eventripple /app/logs
 COPY --from=build /app/app.jar /app/app.jar
 USER eventripple
 
