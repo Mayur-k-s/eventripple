@@ -42,6 +42,8 @@ const APP_OPTIONS = [
   { value: "billing", events: ["payment.received", "invoice.created"] },
   { value: "crm", events: ["deal.won", "customer.added"] },
   { value: "support", events: ["ticket.opened", "ticket.closed"] },
+  { value: "mail", events: ["mail.sent", "mail.bounced"] },
+  { value: "hr", events: ["leave.requested", "leave.approved"] },
 ];
 
 const AMOUNT_TYPES = new Set(["payment.received", "invoice.created", "deal.won"]);

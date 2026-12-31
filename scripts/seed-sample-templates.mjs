@@ -73,11 +73,39 @@ const TEMPLATES = [
     icon: "check",
     notable: false,
   },
+  {
+    app: "mail",
+    eventType: "mail.sent",
+    template: "{{actor|title}} sent email to {{subject}}",
+    icon: "mail",
+    notable: false,
+  },
+  {
+    app: "mail",
+    eventType: "mail.bounced",
+    template: "Email to {{subject}} bounced",
+    icon: "alert",
+    notable: true,
+  },
+  {
+    app: "hr",
+    eventType: "leave.requested",
+    template: "{{actor|title}} requested leave for {{subject}}",
+    icon: "file",
+    notable: false,
+  },
+  {
+    app: "hr",
+    eventType: "leave.approved",
+    template: "{{actor|title}} approved leave for {{subject}}",
+    icon: "check",
+    notable: true,
+  },
 ];
 
-const validApps = new Set(["all", "billing", "crm", "support"]);
+const validApps = new Set(["all", "billing", "crm", "support", "mail", "hr"]);
 if (!validApps.has(targetApp)) {
-  console.error(`ERROR: Unknown --app '${targetApp}'. Use billing, crm, support, or all.`);
+  console.error(`ERROR: Unknown --app '${targetApp}'. Use billing, crm, support, mail, hr, or all.`);
   process.exit(1);
 }
 

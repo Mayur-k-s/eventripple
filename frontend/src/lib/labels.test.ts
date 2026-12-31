@@ -15,17 +15,25 @@ describe("labels helpers", () => {
     expect(formatAppName("billing")).toBe("Billing");
     expect(formatAppName("CRM")).toBe("CRM");
     expect(formatAppName("support")).toBe("Support");
+    expect(formatAppName("mail")).toBe("Mail");
+    expect(formatAppName("hr")).toBe("HR");
     expect(formatAppName("warehouse")).toBe("Warehouse");
     expect(formatAppName("")).toBe("Unknown app");
 
     expect(getAppColor("billing")).toBe("#0e7a56");
     expect(getAppColor("crm")).toBe("#6b3fc4");
     expect(getAppColor("support")).toBe("#a85310");
+    expect(getAppColor("mail")).toBe("#1d5b8c");
+    expect(getAppColor("hr")).toBe("#0f766e");
     expect(getAppColor("other")).toBe("#53606b");
   });
 
   it("formats friendly event types, statuses, and icon labels", () => {
     expect(formatEventType("payment.received")).toBe("Payment received");
+    expect(formatEventType("mail.sent")).toBe("Mail sent");
+    expect(formatEventType("mail.bounced")).toBe("Mail bounced");
+    expect(formatEventType("leave.requested")).toBe("Leave requested");
+    expect(formatEventType("leave.approved")).toBe("Leave approved");
     expect(formatEventType("billing.plan_changed")).toBe("Billing plan changed");
     expect(formatEventType("")).toBe("Event");
 

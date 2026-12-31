@@ -1,0 +1,22 @@
+server:
+  address: ${MAIL_SERVER_ADDRESS:127.0.0.1}
+  port: ${MAIL_SERVER_PORT:8094}
+  servlet:
+    session:
+      cookie:
+        name: ER_MAIL_SESSION
+
+spring:
+  application:
+    name: mail-app
+  config:
+    import: classpath:producer-defaults.yml
+  datasource:
+    url: jdbc:mysql://${MAIL_DB_HOST:${DB_HOST:localhost}}:${MAIL_DB_PORT:${DB_PORT:3306}}/${MAIL_DB_NAME:sample_mail}?serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${MAIL_DB_USER:mail_app}
+    password: ${MAIL_DB_PASSWORD}
+
+producer:
+  source: mail
+  aggregator-url: ${MAIL_AGGREGATOR_URL:http://127.0.0.1:${SERVER_PORT:8081}}
+  service-token: ${MAIL_SERVICE_TOKEN}

@@ -9,6 +9,8 @@ COPY producer-core producer-core
 COPY billing-app billing-app
 COPY crm-app crm-app
 COPY support-app support-app
+COPY mail-app mail-app
+COPY hr-app hr-app
 
 RUN set -eu; \
     chmod +x mvnw; \

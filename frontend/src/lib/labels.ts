@@ -10,12 +10,16 @@ const APP_DISPLAY_NAMES: Record<string, string> = {
   billing: "Billing",
   crm: "CRM",
   support: "Support",
+  mail: "Mail",
+  hr: "HR",
 };
 
 const APP_COLORS: Record<string, string> = {
   billing: "#0e7a56",
   crm: "#6b3fc4",
   support: "#a85310",
+  mail: "#1d5b8c",
+  hr: "#0f766e",
 };
 
 export const UNKNOWN_APP_COLOR = "#53606b";
@@ -50,6 +54,10 @@ const FRIENDLY_EVENT_TYPES: Record<string, string> = {
   "ticket.opened": "Ticket opened",
   "ticket.closed": "Ticket closed",
   "ticket.resolved": "Ticket resolved",
+  "mail.sent": "Mail sent",
+  "mail.bounced": "Mail bounced",
+  "leave.requested": "Leave requested",
+  "leave.approved": "Leave approved",
   "alert.raised": "Alert raised",
 };
 

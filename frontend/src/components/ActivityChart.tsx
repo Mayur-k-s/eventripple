@@ -4,7 +4,7 @@ import { getLocalDateKey } from "../lib/format";
 import { formatAppName, getAppColor, normalizeAppKey } from "../lib/labels";
 import styles from "./ActivityChart.module.css";
 
-const CANONICAL_APP_ORDER = ["billing", "crm", "support"];
+const CANONICAL_APP_ORDER = ["billing", "crm", "support", "mail", "hr"];
 
 function formatHourLabel(hour: number): string {
   return `${String(hour).padStart(2, "0")}:00`;
