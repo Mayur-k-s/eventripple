@@ -32,9 +32,9 @@ test("dashboard auth: register enforces USER role, login handles errors/expiry, 
   // Valid registration lands on Live feed as Member (USER).
   await page.locator("#register-password").fill(password);
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page.getByRole("heading", { name: "Live feed" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Activity today" })).toBeVisible();
   await expect(page.getByText(newName)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Emit test event" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Send a test" })).toHaveCount(0);
 
   // Role escalation attempt via API: sending role="ADMIN" still produces USER (403 on admin endpoint).
   const escEmail = `e2e-esc-${runId}@example.com`;
@@ -112,12 +112,12 @@ test("dashboard auth: register enforces USER role, login handles errors/expiry, 
   }, expired);
   await page.goto("/live");
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await expect(page.getByRole("status")).toContainText(/expired/i);
+  await expect(page.getByRole("status")).toContainText(/session has ended|expired/i);
 
   // Admin logs in through real UI and sees admin links.
   const admin = getAdminCredentials();
   await loginThroughUi(page, admin.email, admin.password, "Live feed");
-  await expect(page.getByRole("link", { name: "Emit test event" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Send a test" })).toBeVisible();
 });
 
 test("sample app auth API rejects unauthenticated access and missing CSRF", async ({ request }) => {

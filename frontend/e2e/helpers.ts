@@ -215,7 +215,11 @@ export async function loginThroughUi(
   await page.locator("#login-email").fill(email);
   await page.locator("#login-password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: expectedHeading })).toBeVisible();
+  if (expectedHeading === "Live feed") {
+    await expect(page.getByRole("region", { name: "Activity today" })).toBeVisible();
+  } else {
+    await expect(page.getByRole("heading", { name: expectedHeading })).toBeVisible();
+  }
 }
 
 export async function signInAsAdminUi(
@@ -252,7 +256,7 @@ export async function signInSampleAppUi(
 ): Promise<void> {
   await page.goto(appUrl);
   // If already signed in as this user, skip auth form.
-  const formVisible = await page.locator("#form-section").isVisible();
+  const formVisible = await page.locator("#workspace").isVisible();
   if (formVisible) {
     return;
   }
@@ -263,7 +267,7 @@ export async function signInSampleAppUi(
 
   // If account doesn't exist yet on a fresh E2E DB, switch to Create account and register once.
   const outcome = await Promise.race([
-    page.locator("#form-section").waitFor({ state: "visible", timeout: 5000 }).then(() => "ok"),
+    page.locator("#workspace").waitFor({ state: "visible", timeout: 5000 }).then(() => "ok"),
     page.locator("#error").waitFor({ state: "visible", timeout: 5000 }).then(() => "err"),
   ]);
   if (outcome === "err") {
@@ -273,7 +277,7 @@ export async function signInSampleAppUi(
     await page.locator("#auth-email").fill(email);
     await page.locator("#auth-password").fill(password);
     await page.locator("#auth-submit").click();
-    await expect(page.locator("#form-section")).toBeVisible();
+    await expect(page.locator("#workspace")).toBeVisible();
   }
 }
 
