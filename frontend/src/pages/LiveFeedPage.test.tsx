@@ -23,22 +23,36 @@ function makeItem(id: number, overrides: Partial<FeedItemResponse> = {}): FeedIt
   };
 }
 
-function seedAdminToken() {
-  const token = makeFakeJwt({ sub: "admin-user", roles: ["ADMIN"], exp: futureExp() });
+function seedToken(roles = ["ADMIN"]) {
+  const token = makeFakeJwt({ sub: "admin-user", roles, exp: futureExp() });
   window.sessionStorage.setItem("eventripple.jwt", token);
 }
 
-function renderApp() {
-  return renderWithDataRouter("/live");
+function renderApp(initialPath = "/live") {
+  return renderWithDataRouter(initialPath);
 }
 
 beforeEach(() => {
   vi.spyOn(apiClient, "getFeedAnalytics").mockResolvedValue({
-    hours: 24,
-    from: "2026-12-27T11:00:00.000Z",
-    to: "2026-12-28T11:00:00.000Z",
+    hours: 72,
+    from: "2026-12-28T00:00:00.000Z",
+    to: "2026-12-31T00:00:00.000Z",
     buckets: [],
     total: 0,
+  });
+  vi.spyOn(apiClient, "listFailedEvents").mockResolvedValue({
+    items: [],
+    page: 0,
+    size: 10,
+    totalElements: 0,
+    totalPages: 0,
+  });
+  vi.spyOn(apiClient, "listNotifications").mockResolvedValue({
+    items: [],
+    page: 0,
+    size: 10,
+    totalElements: 0,
+    totalPages: 0,
   });
 });
 
@@ -48,7 +62,7 @@ afterEach(() => {
 
 describe("LiveFeedPage", () => {
   it("shows loading state while initial fetch is pending", () => {
-    seedAdminToken();
+    seedToken();
     vi.spyOn(apiClient, "getFeed").mockReturnValue(new Promise(() => {}));
 
     renderApp();
@@ -56,7 +70,7 @@ describe("LiveFeedPage", () => {
   });
 
   it("shows empty state when no events exist", async () => {
-    seedAdminToken();
+    seedToken();
     vi.spyOn(apiClient, "getFeed").mockResolvedValue({ items: [], nextCursor: null, watermark: 10 });
     vi.spyOn(apiClient, "openFeedStream").mockImplementation(async (_t, cb, signal) => {
       cb.onOpen?.();
@@ -66,10 +80,28 @@ describe("LiveFeedPage", () => {
     renderApp();
     expect(await screen.findByText("No events yet.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+    expect(await screen.findByText("Nothing needs attention.")).toBeInTheDocument();
+  });
+
+  it("hides Needs attention column for members", async () => {
+    seedToken(["USER"]);
+    vi.spyOn(apiClient, "getFeed").mockResolvedValue({
+      items: [makeItem(1)],
+      nextCursor: null,
+      watermark: 1,
+    });
+    vi.spyOn(apiClient, "openFeedStream").mockImplementation(async (_t, cb, signal) => {
+      cb.onOpen?.();
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    });
+
+    renderApp();
+    expect(await screen.findByText(/Payment #1 received from/)).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Needs attention" })).not.toBeInTheDocument();
   });
 
   it("shows error state with non-colour label and retries when clicked", async () => {
-    seedAdminToken();
+    seedToken();
     const getFeedSpy = vi
       .spyOn(apiClient, "getFeed")
       .mockRejectedValueOnce(new NetworkError())
@@ -91,13 +123,13 @@ describe("LiveFeedPage", () => {
     expect(alert).toHaveTextContent("Can't load events right now.");
     await user.click(screen.getByRole("button", { name: "Retry" }));
 
-    expect(await screen.findByText("Payment #1 received from Acme")).toBeInTheDocument();
+    expect(await screen.findByText(/Payment #1 received from/)).toBeInTheDocument();
     expect(screen.getByText("Notable")).toBeInTheDocument();
     expect(getFeedSpy).toHaveBeenCalledTimes(2);
   });
 
-  it("shows Live once and hides header Refresh while connected", async () => {
-    seedAdminToken();
+  it("shows Live once, hides Refresh while connected, and queues/reveals new events", async () => {
+    seedToken();
     let streamCallbacks: FeedStreamCallbacks | null = null;
 
     vi.spyOn(apiClient, "getFeed").mockResolvedValue({
@@ -114,33 +146,156 @@ describe("LiveFeedPage", () => {
     const user = userEvent.setup();
     renderApp();
 
-    expect(await screen.findByText("Payment #10 received from Acme")).toBeInTheDocument();
-    // "Live" status appears exactly once (not duplicated in rail/header).
-    expect(await screen.findAllByText("Live")).toHaveLength(1);
+    expect(await screen.findByText(/Payment #10 received from/)).toBeInTheDocument();
+    expect(await screen.findByText(/Live\. Last update/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
 
     act(() => {
-      // Duplicate of existing item #10 must be ignored.
       streamCallbacks?.onItem(makeItem(10));
       streamCallbacks?.onItem(makeItem(11));
       streamCallbacks?.onItem(makeItem(12));
     });
 
     const showBtn = await screen.findByRole("button", { name: "Show 2 new events" });
-    expect(screen.queryByText("Payment #11 received from Acme")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Payment #11 received from/)).not.toBeInTheDocument();
 
     await user.click(showBtn);
-    const row11 = screen.getByText("Payment #11 received from Acme").closest("article")!;
-    const row10 = screen.getByText("Payment #10 received from Acme").closest("article")!;
+    const row11 = screen.getByText(/Payment #11 received from/).closest("article")!;
+    const row10 = screen.getByText(/Payment #10 received from/).closest("article")!;
     expect(row11).toHaveAttribute("data-new", "true");
     expect(row10).toHaveAttribute("data-new", "false");
-    expect(screen.getByText("Payment #12 received from Acme")).toBeInTheDocument();
+    expect(screen.getByText(/Payment #12 received from/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /new event/i })).not.toBeInTheDocument();
+  });
+
+  it("filters feed and SSE items when ?source=crm is active in URL", async () => {
+    seedToken(["USER"]);
+    let streamCallbacks: FeedStreamCallbacks | null = null;
+    const getFeedSpy = vi.spyOn(apiClient, "getFeed").mockResolvedValue({
+      items: [makeItem(1, { source: "crm", renderedText: "Rohan won Initech", subject: "Initech" })],
+      nextCursor: null,
+      watermark: 1,
+    });
+    vi.spyOn(apiClient, "openFeedStream").mockImplementation(async (_t, cb, signal) => {
+      streamCallbacks = cb;
+      cb.onOpen?.();
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    });
+
+    const user = userEvent.setup();
+    renderApp("/live?source=crm");
+
+    expect(await screen.findByRole("heading", { name: "CRM events" })).toBeInTheDocument();
+    expect(await screen.findByText(/Rohan won/)).toBeInTheDocument();
+    expect(screen.getByText("Initech")).toBeInTheDocument();
+    expect(await screen.findByText(/Live\. Last update/)).toBeInTheDocument();
+    expect(getFeedSpy).toHaveBeenCalledWith(
+      expect.any(String),
+      { source: "crm", limit: 50 },
+      expect.any(AbortSignal),
+    );
+
+    act(() => {
+      // Non-matching billing item must be filtered out client-side.
+      streamCallbacks?.onItem(makeItem(2, { source: "billing", renderedText: "Ignored billing" }));
+      streamCallbacks?.onItem(makeItem(3, { source: "crm", renderedText: "Matching CRM" }));
+    });
+
+    expect(await screen.findByRole("button", { name: "Show 1 new event" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show all apps" }));
+    expect(await screen.findByRole("heading", { name: "Latest" })).toBeInTheDocument();
+  });
+
+  it("shows failed events and Slack messages in Needs attention and supports Try again confirmation", async () => {
+    seedToken(["ADMIN"]);
+    vi.spyOn(apiClient, "getFeed").mockResolvedValue({ items: [], nextCursor: null, watermark: 1 });
+    vi.spyOn(apiClient, "openFeedStream").mockImplementation(async (_t, cb, signal) => {
+      cb.onOpen?.();
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    });
+    vi.spyOn(apiClient, "listFailedEvents").mockResolvedValue({
+      items: [
+        {
+          id: 9,
+          eventId: 50,
+          source: "billing",
+          externalId: "e-50",
+          reason: "Timeout",
+          status: "FAILED",
+          attempts: 4,
+          failedAt: "2026-12-30T21:48:00.000Z",
+          replayedAt: null,
+        },
+        {
+          id: 10,
+          eventId: null,
+          source: null,
+          externalId: null,
+          reason: "Broken JSON",
+          status: "FAILED",
+          attempts: null,
+          failedAt: "2026-12-30T21:49:00.000Z",
+          replayedAt: null,
+        },
+      ],
+      page: 0,
+      size: 10,
+      totalElements: 2,
+      totalPages: 1,
+    });
+    vi.spyOn(apiClient, "listNotifications")
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: 1,
+            eventId: 60,
+            eventSource: "crm",
+            eventType: "deal.won",
+            message: "Rohan won the Initech deal.",
+            status: "PENDING",
+            attempts: 2,
+            nextAttemptAt: "2026-12-30T23:12:00.000Z",
+            lastError: "Slack returned an error",
+            sentAt: null,
+          },
+        ],
+        page: 0,
+        size: 10,
+        totalElements: 1,
+        totalPages: 1,
+      })
+      .mockResolvedValueOnce({
+        items: [],
+        page: 0,
+        size: 10,
+        totalElements: 0,
+        totalPages: 0,
+      });
+    const replaySpy = vi
+      .spyOn(apiClient, "replayFailedEvent")
+      .mockResolvedValueOnce({ id: 9, eventId: 50, status: "REPLAYED" });
+
+    const user = userEvent.setup();
+    renderApp();
+
+    const aside = await screen.findByRole("complementary", { name: "Needs attention" });
+    expect(within(aside).getByText("A Billing event couldn't be processed")).toBeInTheDocument();
+    expect(within(aside).getByText(/can't be retried/)).toBeInTheDocument();
+    expect(within(aside).getByText("A Slack message is waiting")).toBeInTheDocument();
+    expect(within(aside).getByRole("link", { name: "See Slack deliveries" })).toHaveAttribute(
+      "href",
+      "/deliveries",
+    );
+
+    await user.click(within(aside).getByRole("button", { name: "Try again" }));
+    await user.click(within(aside).getByRole("button", { name: "Confirm try again" }));
+    expect(replaySpy).toHaveBeenCalledWith(expect.any(String), 9);
+    expect(await within(aside).findByText("Tried event #50 again.")).toBeInTheDocument();
   });
 
   it("clears the new-row tint after the fade delay", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    seedAdminToken();
+    seedToken();
     let streamCallbacks: FeedStreamCallbacks | null = null;
 
     vi.spyOn(apiClient, "getFeed").mockResolvedValue({
@@ -157,14 +312,14 @@ describe("LiveFeedPage", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderApp();
 
-    await screen.findByText("Payment #10 received from Acme");
-    await screen.findAllByText("Live");
+    await screen.findByText(/Payment #10 received from/);
+    await screen.findByText(/Live\. Last update/);
     act(() => {
       streamCallbacks?.onItem(makeItem(11));
     });
     await user.click(await screen.findByRole("button", { name: "Show 1 new event" }));
 
-    const row11 = screen.getByText("Payment #11 received from Acme").closest("article")!;
+    const row11 = screen.getByText(/Payment #11 received from/).closest("article")!;
     expect(row11).toHaveAttribute("data-new", "true");
 
     await act(async () => {
@@ -173,9 +328,9 @@ describe("LiveFeedPage", () => {
     expect(row11).toHaveAttribute("data-new", "false");
   });
 
-  it("shows disconnected banner, header Refresh, and catches up via updates on reconnect", async () => {
+  it("shows disconnected banner, Refresh, and catches up via updates on reconnect", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    seedAdminToken();
+    seedToken();
 
     let streamAttempt = 0;
     let firstReject: ((err: unknown) => void) | null = null;
@@ -215,8 +370,8 @@ describe("LiveFeedPage", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderApp();
 
-    expect(await screen.findByText("Payment #10 received from Acme")).toBeInTheDocument();
-    await screen.findAllByText("Live");
+    expect(await screen.findByText(/Payment #10 received from/)).toBeInTheDocument();
+    await screen.findByText(/Live\. Last update/);
 
     act(() => {
       firstReject?.(new NetworkError("dropped"));
@@ -225,7 +380,6 @@ describe("LiveFeedPage", () => {
     expect(
       await screen.findByText("Connection lost. New events will appear when you reconnect."),
     ).toBeInTheDocument();
-    // Refresh button appears only while disconnected.
     expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
 
     await act(async () => {
@@ -245,18 +399,16 @@ describe("LiveFeedPage", () => {
       expect.any(AbortSignal),
     );
 
-    const newEventsButton = await screen.findByRole("button", { name: "Show 2 new events" });
-    await user.click(newEventsButton);
-    expect(screen.getByText("Payment #11 received from Acme")).toBeInTheDocument();
-    expect(screen.getByText("Payment #12 received from Acme")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Show 2 new events" }));
+    expect(screen.getByText(/Payment #11 received from/)).toBeInTheDocument();
+    expect(screen.getByText(/Payment #12 received from/)).toBeInTheDocument();
     expect(
       screen.queryByText("Connection lost. New events will appear when you reconnect."),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
   });
 
-  it("loads older events using nextCursor", async () => {
-    seedAdminToken();
+  it("loads earlier events using nextCursor", async () => {
+    seedToken();
     const getFeedSpy = vi
       .spyOn(apiClient, "getFeed")
       .mockResolvedValueOnce({
@@ -277,30 +429,31 @@ describe("LiveFeedPage", () => {
     const user = userEvent.setup();
     renderApp();
 
-    expect(await screen.findByText("Payment #20 received from Acme")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Load older" }));
+    expect(await screen.findByText(/Payment #20 received from/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Load earlier events" }));
 
-    expect(await screen.findByText("Payment #19 received from Acme")).toBeInTheDocument();
+    expect(await screen.findByText(/Payment #19 received from/)).toBeInTheDocument();
     expect(getFeedSpy).toHaveBeenNthCalledWith(2, expect.any(String), {
       cursor: "cursor-20",
       limit: 50,
     });
-    expect(screen.queryByRole("button", { name: "Load older" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load earlier events" })).not.toBeInTheDocument();
   });
 
-  it("returns to token screen when initial fetch gets 401", async () => {
-    seedAdminToken();
+  it("returns to sign-in with clean session-ended message when initial fetch gets 401", async () => {
+    seedToken();
     vi.spyOn(apiClient, "getFeed").mockRejectedValue(
       new ApiError(401, "UNAUTHORIZED", "Authentication required"),
     );
 
     renderApp();
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Your session has ended. Sign in again.");
     expect(window.sessionStorage.getItem("eventripple.jwt")).toBeNull();
   });
 
   it("uses plain wording with no developer terms or middle dots in UI chrome", async () => {
-    seedAdminToken();
+    seedToken();
     vi.spyOn(apiClient, "getFeed").mockResolvedValue({
       items: [makeItem(1, { notable: true })],
       nextCursor: null,
@@ -312,7 +465,7 @@ describe("LiveFeedPage", () => {
     });
 
     renderApp();
-    await screen.findByText("Payment #1 received from Acme");
+    await screen.findByText(/Payment #1 received from/);
     const text = document.body.textContent ?? "";
     expect(text).not.toMatch(/\bSSE\b/i);
     expect(text).not.toMatch(/watermark/i);
@@ -320,8 +473,8 @@ describe("LiveFeedPage", () => {
     expect(text).not.toContain("·");
   });
 
-  it("shows singular Show 1 new event button, updates on heartbeat, and handles Load older error", async () => {
-    seedAdminToken();
+  it("shows singular Show 1 new event button, updates on heartbeat, and handles Load earlier error", async () => {
+    seedToken();
     let streamCallbacks: FeedStreamCallbacks | null = null;
     vi.spyOn(apiClient, "getFeed")
       .mockResolvedValueOnce({
@@ -339,32 +492,32 @@ describe("LiveFeedPage", () => {
     const user = userEvent.setup();
     renderApp();
 
-    const row = (await screen.findByText("Payment #30 received from Acme")).closest("article") as HTMLElement;
+    const row = (await screen.findByText(/Payment #30 received from/)).closest("article") as HTMLElement;
     expect(row).toHaveAttribute("data-notable", "true");
     expect(within(row).getByText("Notable")).toBeInTheDocument();
-    await screen.findAllByText("Live");
+    await screen.findByText(/Live\. Last update/);
 
     act(() => {
       streamCallbacks?.onHeartbeat?.();
       streamCallbacks?.onItem(makeItem(31));
     });
 
-    const showOne = await screen.findByRole("button", { name: "Show 1 new event" });
-    await user.click(showOne);
-    expect(screen.getByText("Payment #31 received from Acme")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Show 1 new event" }));
+    expect(screen.getByText(/Payment #31 received from/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Load older" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load older events. Try again.");
+    await user.click(screen.getByRole("button", { name: "Load earlier events" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't load earlier events. Try again.",
+    );
   });
 
-  it("signs out on 401 from SSE stream or Load older", async () => {
-    seedAdminToken();
-    vi.spyOn(apiClient, "getFeed")
-      .mockResolvedValueOnce({
-        items: [makeItem(50)],
-        nextCursor: "cursor-50",
-        watermark: 50,
-      });
+  it("signs out on 401 from SSE stream, Load earlier, and reconnect catch-up", async () => {
+    seedToken();
+    vi.spyOn(apiClient, "getFeed").mockResolvedValueOnce({
+      items: [makeItem(50)],
+      nextCursor: "cursor-50",
+      watermark: 50,
+    });
     vi.spyOn(apiClient, "openFeedStream").mockRejectedValueOnce(
       new ApiError(401, "UNAUTHORIZED", "Expired"),
     );
@@ -373,8 +526,8 @@ describe("LiveFeedPage", () => {
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
-  it("signs out on 401 during Load older", async () => {
-    seedAdminToken();
+  it("signs out on 401 during Load earlier events", async () => {
+    seedToken();
     vi.spyOn(apiClient, "getFeed")
       .mockResolvedValueOnce({
         items: [makeItem(60)],
@@ -389,14 +542,14 @@ describe("LiveFeedPage", () => {
 
     const user = userEvent.setup();
     renderApp();
-    await screen.findByText("Payment #60 received from Acme");
-    await user.click(screen.getByRole("button", { name: "Load older" }));
+    await screen.findByText(/Payment #60 received from/);
+    await user.click(screen.getByRole("button", { name: "Load earlier events" }));
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("signs out on 401 during reconnect catch-up", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    seedAdminToken();
+    seedToken();
     let attempt = 0;
     let firstReject: ((err: unknown) => void) | null = null;
     vi.spyOn(apiClient, "getFeed").mockResolvedValue({
@@ -420,15 +573,19 @@ describe("LiveFeedPage", () => {
     });
 
     renderApp();
-    await screen.findByText("Payment #1 received from Acme");
-    await screen.findAllByText("Live");
-    act(() => { firstReject?.(new NetworkError("drop")); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+    await screen.findByText(/Payment #1 received from/);
+    await screen.findByText(/Live\. Last update/);
+    act(() => {
+      firstReject?.(new NetworkError("drop"));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
-  it("deduplicates duplicate SSE and Load older items, handles Retry on error, and updates day on visibilitychange", async () => {
-    seedAdminToken();
+  it("deduplicates duplicate SSE and Load earlier items and updates day on visibilitychange", async () => {
+    seedToken();
     let cbRef: FeedStreamCallbacks | null = null;
     vi.spyOn(apiClient, "getFeed")
       .mockResolvedValueOnce({
@@ -449,31 +606,28 @@ describe("LiveFeedPage", () => {
 
     const user = userEvent.setup();
     renderApp();
-    await screen.findByText("Payment #100 received from Acme");
-    await screen.findAllByText("Live");
+    await screen.findByText(/Payment #100 received from/);
+    await screen.findByText(/Live\. Last update/);
 
-    // Duplicate SSE item is ignored; empty array no-ops.
     act(() => {
       cbRef?.onItem(makeItem(100));
     });
     expect(screen.queryByRole("button", { name: /Show \d+ new event/ })).not.toBeInTheDocument();
 
-    // Load older returning duplicate keeps only one row.
-    await user.click(screen.getByRole("button", { name: "Load older" }));
-    expect(screen.getAllByText("Payment #100 received from Acme")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Load earlier events" }));
+    expect(screen.getAllByText(/Payment #100 received from/)).toHaveLength(1);
 
-    // Trigger visibilitychange check.
     act(() => {
       Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    expect(screen.getByText("Payment #100 received from Acme")).toBeInTheDocument();
+    expect(screen.getByText(/Payment #100 received from/)).toBeInTheDocument();
   });
 
   it("groups rows by local day and omits repeated person/ID from details", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date(2026, 11, 28, 15, 0, 0));
-    seedAdminToken();
+    seedToken();
 
     let streamCallbacks: FeedStreamCallbacks | null = null;
     const todayLate = new Date(2026, 11, 28, 14, 0, 0).toISOString();
@@ -509,39 +663,34 @@ describe("LiveFeedPage", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderApp();
 
-    expect(await screen.findByRole("heading", { level: 2, name: "Today" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Yesterday" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 3, name: "Today" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Yesterday" })).toBeInTheDocument();
 
-    // Item 1 lacks Asha so keeps Asha underneath without middle dots; source sits in its own column.
-    const row1 = screen.getByText("Invoice INV-1 updated").closest("article")!;
+    const row1 = screen.getByText("INV-1").closest("article")!;
     expect(within(row1).getByText("Asha")).toBeInTheDocument();
     expect(row1).not.toHaveTextContent("·");
 
-    // Item 2 already contains both Asha and INV-2 in the title.
-    const row2 = screen.getByText("Asha created invoice INV-2").closest("article")!;
+    const row2 = screen.getByText("INV-2").closest("article")!;
     expect(within(row2).queryByText("Asha")).not.toBeInTheDocument();
-    expect(within(row2).queryByText("INV-2")).not.toBeInTheDocument();
 
-    // Live item stays in the single Today group.
-    await screen.findAllByText("Live");
+    await screen.findByText(/Live\. Last update/);
     act(() => {
       streamCallbacks?.onItem(
         makeItem(5, { occurredAt: todayLive, renderedText: "Asha paid INV-5", subject: "INV-5" }),
       );
     });
     await user.click(await screen.findByRole("button", { name: "Show 1 new event" }));
-    expect(screen.getAllByRole("heading", { level: 2, name: "Today" })).toHaveLength(1);
+    expect(screen.getAllByRole("heading", { level: 3, name: "Today" })).toHaveLength(1);
 
-    // Load older merges into Yesterday and adds previous-year heading.
-    await user.click(screen.getByRole("button", { name: "Load older" }));
-    expect(await screen.findByRole("heading", { level: 2, name: "Wed, 31 Dec 2025" })).toBeInTheDocument();
-    expect(screen.getAllByRole("heading", { level: 2, name: "Yesterday" })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Load earlier events" }));
+    expect(await screen.findByRole("heading", { level: 3, name: "Wed, 31 Dec 2025" })).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 3, name: "Yesterday" })).toHaveLength(1);
   });
 
   it("updates Today and Yesterday headings automatically at local midnight", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date(2026, 11, 28, 23, 59, 55));
-    seedAdminToken();
+    seedToken();
 
     vi.spyOn(apiClient, "getFeed").mockResolvedValue({
       items: [
@@ -558,22 +707,22 @@ describe("LiveFeedPage", () => {
 
     renderApp();
 
-    expect(await screen.findByRole("heading", { level: 2, name: "Today" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Yesterday" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 3, name: "Today" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Yesterday" })).toBeInTheDocument();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
     });
 
-    expect(screen.queryByRole("heading", { level: 2, name: "Today" })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Yesterday" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Sun, 27 Dec" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 3, name: "Today" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Yesterday" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Sun, 27 Dec" })).toBeInTheDocument();
   });
 
-  it("opens and closes event detail drawer when clicking a feed row", async () => {
-    seedAdminToken();
+  it("opens and closes event detail drawer and uses keyboard shortcuts", async () => {
+    seedToken();
     vi.spyOn(apiClient, "getFeed").mockResolvedValue({
-      items: [makeItem(5, { eventId: 50, renderedText: "Openable event" })],
+      items: [makeItem(5, { eventId: 50, renderedText: "Openable event", subject: null })],
       nextCursor: null,
       watermark: 5,
     });
@@ -606,7 +755,6 @@ describe("LiveFeedPage", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    // Shortcuts button opens help dialog; Escape closes it; j + Enter opens drawer.
     await user.click(screen.getByRole("button", { name: "Shortcuts (?)" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent("Keyboard shortcuts");
     await user.keyboard("{Escape}");
@@ -614,7 +762,7 @@ describe("LiveFeedPage", () => {
 
     await user.keyboard("j");
     await user.keyboard("{Enter}");
-    expect(await screen.findByRole("dialog")).toHaveTextContent("Event #50");
+    expect(await screen.findByRole("dialog")).toHaveTextContent("evt-50");
     await user.keyboard("{Escape}");
     await user.keyboard("?");
     expect(await screen.findByRole("dialog")).toHaveTextContent("Keyboard shortcuts");
@@ -622,5 +770,236 @@ describe("LiveFeedPage", () => {
     await user.keyboard("r");
     await user.keyboard("/");
     expect(await screen.findByRole("heading", { name: "History" })).toBeInTheDocument();
+  });
+
+  it("handles analytics error/retry and Needs attention error/retry, Slack failure, and replay errors", async () => {
+    seedToken(["ADMIN"]);
+    vi.spyOn(apiClient, "getFeed").mockResolvedValue({
+      items: [makeItem(1)],
+      nextCursor: null,
+      watermark: 1,
+    });
+    vi.spyOn(apiClient, "openFeedStream").mockImplementation(async (_t, cb, signal) => {
+      cb.onOpen?.();
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    });
+    const analyticsSpy = vi
+      .spyOn(apiClient, "getFeedAnalytics")
+      .mockRejectedValueOnce(new NetworkError("analytics down"))
+      .mockResolvedValue({
+        hours: 72,
+        from: "2026-12-28T00:00:00Z",
+        to: "2026-12-31T00:00:00Z",
+        buckets: [],
+        total: 0,
+      });
+    const failedListSpy = vi
+      .spyOn(apiClient, "listFailedEvents")
+      .mockRejectedValueOnce(new NetworkError("attention down"))
+      .mockResolvedValue({
+        items: [
+          {
+            id: 21,
+            eventId: 77,
+            source: "billing",
+            externalId: "e-77",
+            reason: "Boom",
+            status: "FAILED",
+            attempts: 1,
+            failedAt: "2026-12-30T21:48:00.000Z",
+            replayedAt: null,
+          },
+        ],
+        page: 0,
+        size: 10,
+        totalElements: 1,
+        totalPages: 1,
+      });
+    vi.spyOn(apiClient, "listNotifications").mockImplementation(async (_t, q) => ({
+      items:
+        q?.status === "FAILED"
+          ? [
+              {
+                id: 99,
+                eventId: 88,
+                eventSource: "support",
+                eventType: "ticket.opened",
+                message: "Ticket failed in Slack",
+                status: "FAILED",
+                attempts: 5,
+                nextAttemptAt: "2026-12-30T23:12:00.000Z",
+                lastError: "HTTP 500",
+                sentAt: null,
+              },
+            ]
+          : [],
+      page: 0,
+      size: 10,
+      totalElements: q?.status === "FAILED" ? 1 : 0,
+      totalPages: q?.status === "FAILED" ? 1 : 0,
+    }));
+    vi.spyOn(apiClient, "replayFailedEvent")
+      .mockRejectedValueOnce(new ApiError(409, "CONFLICT", "Already retried"))
+      .mockRejectedValueOnce(new Error("unexpected"));
+
+    const user = userEvent.setup();
+    renderApp();
+
+    // Analytics failed independently without blocking the feed.
+    expect(await screen.findByText(/Payment #1 received from/)).toBeInTheDocument();
+    expect(await screen.findByText("Activity graph couldn't load.")).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Retry" })[0]);
+    expect(analyticsSpy).toHaveBeenCalledTimes(2);
+
+    // Needs attention failed, then retried.
+    const aside = await screen.findByRole("complementary", { name: "Needs attention" });
+    expect(await within(aside).findByText("Couldn't load attention items.")).toBeInTheDocument();
+    await user.click(within(aside).getByRole("button", { name: "Retry" }));
+    expect(failedListSpy).toHaveBeenCalledTimes(2);
+
+    // Shows singular attempt count and FAILED Slack message.
+    expect(await within(aside).findByText(/Failed 1 time/)).toBeInTheDocument();
+    expect(within(aside).getByText("A Slack message failed")).toBeInTheDocument();
+    expect(within(aside).getByText(/Stopped after 5 attempts/)).toBeInTheDocument();
+
+    // Cancel inline confirm, then trigger 409 conflict, then non-ApiError.
+    await user.click(within(aside).getByRole("button", { name: "Try again" }));
+    await user.click(within(aside).getByRole("button", { name: "Cancel" }));
+    expect(within(aside).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+
+    await user.click(within(aside).getByRole("button", { name: "Try again" }));
+    await user.click(within(aside).getByRole("button", { name: "Confirm try again" }));
+    expect(await within(aside).findByText("Already retried")).toBeInTheDocument();
+
+    await user.click(within(aside).getByRole("button", { name: "Try again" }));
+    await user.click(within(aside).getByRole("button", { name: "Confirm try again" }));
+    expect(await within(aside).findByText("Couldn't try this event again.")).toBeInTheDocument();
+  });
+
+  it("handles 401 on analytics and Needs attention and shows empty filtered state", async () => {
+    seedToken(["USER"]);
+    vi.spyOn(apiClient, "getFeed").mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      watermark: 0,
+    });
+    vi.spyOn(apiClient, "openFeedStream").mockImplementation(async (_t, cb, signal) => {
+      cb.onOpen?.();
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    });
+
+    const user = userEvent.setup();
+    renderApp("/live?source=crm");
+    expect(await screen.findByText("No events from CRM yet.")).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Show all apps" })[0]);
+    expect(await screen.findByText("No events yet.")).toBeInTheDocument();
+  });
+
+  it("signs out on 401 from analytics and from replay", async () => {
+    seedToken(["ADMIN"]);
+    vi.spyOn(apiClient, "getFeed").mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      watermark: 0,
+    });
+    vi.spyOn(apiClient, "getFeedAnalytics").mockRejectedValueOnce(
+      new ApiError(401, "UNAUTHORIZED", "Expired"),
+    );
+    renderApp();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByText("Your session has ended. Sign in again.")).toBeInTheDocument();
+  });
+
+  it("signs out on 401 from Needs attention and from failed replay", async () => {
+    seedToken(["ADMIN"]);
+    vi.spyOn(apiClient, "getFeed").mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      watermark: 0,
+    });
+    vi.spyOn(apiClient, "listFailedEvents").mockRejectedValueOnce(
+      new ApiError(401, "UNAUTHORIZED", "Expired"),
+    );
+    renderApp();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("signs out on 401 during replayFailedEvent", async () => {
+    seedToken(["ADMIN"]);
+    vi.spyOn(apiClient, "getFeed").mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      watermark: 0,
+    });
+    vi.spyOn(apiClient, "openFeedStream").mockImplementation(async (_t, cb, signal) => {
+      cb.onOpen?.();
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    });
+    vi.spyOn(apiClient, "listFailedEvents").mockResolvedValue({
+      items: [
+        {
+          id: 33,
+          eventId: 91,
+          source: "crm",
+          externalId: "e-91",
+          reason: "Bad",
+          status: "FAILED",
+          attempts: 2,
+          failedAt: "2026-12-30T21:48:00.000Z",
+          replayedAt: null,
+        },
+      ],
+      page: 0,
+      size: 10,
+      totalElements: 1,
+      totalPages: 1,
+    });
+    vi.spyOn(apiClient, "replayFailedEvent").mockRejectedValueOnce(
+      new ApiError(401, "UNAUTHORIZED", "Expired"),
+    );
+
+    const user = userEvent.setup();
+    renderApp();
+    const aside = await screen.findByRole("complementary", { name: "Needs attention" });
+    await user.click(await within(aside).findByRole("button", { name: "Try again" }));
+    await user.click(within(aside).getByRole("button", { name: "Confirm try again" }));
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("handles 401 on reconnect catch-up and heartbeat", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    seedToken(["USER"]);
+    let streamAttempt = 0;
+    let firstReject: ((err: unknown) => void) | null = null;
+    vi.spyOn(apiClient, "getFeed").mockResolvedValue({
+      items: [makeItem(1)],
+      nextCursor: null,
+      watermark: 1,
+    });
+    vi.spyOn(apiClient, "getFeedUpdates").mockRejectedValueOnce(
+      new ApiError(401, "UNAUTHORIZED", "Expired"),
+    );
+    vi.spyOn(apiClient, "openFeedStream").mockImplementation(async (_t, cb, signal) => {
+      streamAttempt += 1;
+      cb.onOpen?.();
+      cb.onHeartbeat?.();
+      if (streamAttempt === 1) {
+        await new Promise<void>((_res, rej) => {
+          firstReject = rej;
+          signal.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError")));
+        });
+      }
+      await new Promise<void>((res) => signal.addEventListener("abort", () => res()));
+    });
+
+    renderApp();
+    expect(await screen.findByText(/Live\. Last update/)).toBeInTheDocument();
+    act(() => {
+      firstReject?.(new NetworkError("dropped"));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 });

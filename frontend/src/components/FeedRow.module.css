@@ -1,60 +1,63 @@
 .row {
   display: grid;
-  grid-template-columns: var(--col-time) minmax(0, 1fr) var(--col-source);
-  gap: var(--space-4);
+  grid-template-columns: 48px 10px minmax(0, 1fr) auto;
+  gap: 16px;
   align-items: baseline;
-  align-content: center;
-  min-height: 56px;
-  padding: var(--space-3) var(--space-4);
-  background-color: var(--color-surface);
-  border-bottom: 1px solid var(--color-border);
-  border-left: 3px solid transparent;
+  padding: 15px 0;
+  background-color: var(--color-page);
+  border-bottom: 1px solid var(--color-row-line);
   min-width: 0;
-  cursor: default;
-}
-
-.row:hover {
-  background-color: var(--color-bg);
 }
 
 .rowInteractive {
   cursor: pointer;
 }
 
+.rowInteractive:hover {
+  background-color: #f7f9f8;
+}
+
 .rowInteractive:focus-visible {
-  outline: 2px solid var(--color-navy);
+  outline: 2px solid var(--color-action);
   outline-offset: -2px;
 }
 
 .rowActive {
-  background-color: var(--color-surface-subtle);
-  outline: 2px solid var(--color-navy);
+  background-color: var(--color-selected);
+  outline: 2px solid var(--color-action);
   outline-offset: -2px;
 }
 
-.notable {
-  border-left-color: var(--color-teal-accent);
-}
-
 .rowNew {
-  background-color: var(--color-teal-tint);
+  background-color: var(--color-notable-bg);
   animation: freshRowFade 2.2s ease-out forwards;
 }
 
 @keyframes freshRowFade {
   from {
-    background-color: var(--color-teal-tint);
+    background-color: #fff3c9;
   }
   to {
-    background-color: var(--color-surface);
+    background-color: var(--color-page);
   }
 }
 
 .time {
-  font-size: var(--text-xs);
-  font-weight: var(--weight-regular);
-  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  color: var(--color-muted);
   white-space: nowrap;
+}
+
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.desktopSwatch {
+  transform: translateY(1px);
 }
 
 .body {
@@ -64,59 +67,47 @@
   gap: var(--space-1);
 }
 
-.lineWrap {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.rowIcon {
-  display: inline-flex;
-  align-items: center;
-  height: 1.45em;
-  flex-shrink: 0;
-  color: var(--color-text-muted);
-}
-
-.line {
-  font-size: var(--text-sm);
-  font-weight: var(--weight-regular);
+.sentence {
+  font-size: var(--text-feed);
   line-height: 1.45;
-  color: var(--color-text);
+  color: var(--color-ink);
   overflow-wrap: anywhere;
   word-break: break-word;
-  min-width: 0;
 }
 
-.notableLabel {
-  display: inline;
-  margin-left: var(--space-2);
-  font-size: var(--text-xs);
+.bold {
+  font-weight: var(--weight-bold);
+}
+
+.notable {
+  display: inline-block;
+  padding: 0 6px;
+  font-size: 13px;
   font-weight: var(--weight-semibold);
-  color: var(--color-teal-text);
+  color: var(--color-ink);
+  background-color: var(--color-notable-bg);
+  vertical-align: baseline;
 }
 
 .extras {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-3);
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-  min-width: 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
 }
 
 .extraItem {
   min-width: 0;
-  max-width: 100%;
   overflow-wrap: anywhere;
-  word-break: break-word;
 }
 
-.source {
-  display: flex;
-  justify-content: flex-end;
-  min-width: 0;
+.app {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  text-align: right;
+  white-space: nowrap;
+  padding-left: var(--space-2);
 }
 
 .mobileMeta {
@@ -126,34 +117,41 @@
 @media (max-width: 767px) {
   .row {
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-1);
+    gap: 6px;
+    padding: 14px 0;
   }
 
   .time,
-  .source {
+  .desktopSwatch,
+  .app {
     display: none;
   }
 
   .mobileMeta {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
-    gap: var(--space-1) var(--space-3);
-    font-size: var(--text-xs);
-    color: var(--color-text-muted);
-    min-width: 0;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+    color: var(--color-muted);
   }
 
-  .mobileSource {
+  .mobileLeft {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .mobileApp {
+    font-size: var(--text-sm);
+    color: var(--color-muted);
     overflow-wrap: anywhere;
-    word-break: break-word;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .rowNew {
     animation: none;
-    background-color: var(--color-surface);
+    background-color: var(--color-page);
   }
 }
