@@ -8,6 +8,7 @@ import "@fontsource/schibsted-grotesk/700.css";
 import "./styles/tokens.css";
 import "./styles/global.css";
 import { AuthProvider } from "./auth/AuthContext";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { App } from "./App";
 
 const rootEl = document.getElementById("root");
@@ -19,9 +20,11 @@ const router = createBrowserRouter([
   {
     path: "*",
     element: (
-      <AuthProvider>
-        <App />
-      </AuthProvider>
+      <ErrorBoundary>
+        <AuthProvider>
+          <App />
+        </AuthProvider>
+      </ErrorBoundary>
     ),
   },
 ]);

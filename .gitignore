@@ -16,3 +16,8 @@ backend/target/
 sample-apps/**/target/
 **/.sonar/
 node_modules/
+
+# Logs
+logs/
+*.log
+*.log.*

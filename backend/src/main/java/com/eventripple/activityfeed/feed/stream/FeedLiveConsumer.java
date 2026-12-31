@@ -35,7 +35,7 @@ public class FeedLiveConsumer {
             String eventId = root.hasNonNull("id") ? root.get("id").asString() : "";
             registry.broadcast(eventId, json);
         } catch (Exception ex) {
-            log.warn("Ignoring malformed live SSE fanout message: {}", ex.getClass().getSimpleName());
+            log.warn("Ignoring malformed live SSE fanout message", ex);
         }
     }
 }

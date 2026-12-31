@@ -69,7 +69,7 @@ public class ProducerOutboxSender {
         try {
             sendDueBatch();
         } catch (Exception ex) {
-            log.warn("Producer outbox sender tick failed: {}", ex.getClass().getSimpleName());
+            log.warn("Producer outbox sender tick failed", ex);
         }
     }
 
@@ -183,6 +183,7 @@ public class ProducerOutboxSender {
                     nowUtc,
                     id
             );
+            log.info("Producer outbox row id={} marked SENT after {} attempt(s)", id, attempts);
         });
     }
 
