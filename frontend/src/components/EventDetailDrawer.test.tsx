@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -72,8 +72,8 @@ describe("EventDetailDrawer", () => {
 
     renderDrawer(onClose, ["ADMIN"]);
     expect(await screen.findByText("evt-10")).toBeInTheDocument();
-    expect(screen.getByText("Failure reason: Webhook timeout")).toBeInTheDocument();
-    expect(screen.getByText("Last error: Slack HTTP 500")).toBeInTheDocument();
+    expect(screen.getByText("Why it failed: Webhook timeout")).toBeInTheDocument();
+    expect(screen.getByText("Error: Slack HTTP 500")).toBeInTheDocument();
     expect(screen.getByText(/"amount": 12000/)).toBeInTheDocument();
 
     await user.keyboard("{Escape}");
@@ -94,9 +94,9 @@ describe("EventDetailDrawer", () => {
     );
 
     renderDrawer(vi.fn(), ["USER"]);
-    expect(await screen.findByText("No Slack notification for this event.")).toBeInTheDocument();
+    expect(await screen.findByText("No Slack message for this event.")).toBeInTheDocument();
     expect(screen.queryByText("Event data")).not.toBeInTheDocument();
-    expect(screen.queryByText(/Failure reason/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Why it failed/)).not.toBeInTheDocument();
     expect(screen.getByText("not-a-date")).toBeInTheDocument();
 
     // Clicking inside the dialog does not close it.
@@ -129,7 +129,8 @@ describe("EventDetailDrawer", () => {
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("This event could not be found.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("Sent at")).toBeInTheDocument();
+    const slackSection = await screen.findByRole("region", { name: "Slack delivery" });
+    expect(within(slackSection).getByText("Status").nextElementSibling).toHaveTextContent("Sent");
 
     await user.click(screen.getByRole("button", { name: "Close event details" }));
     expect(onClose).toHaveBeenCalledTimes(1);

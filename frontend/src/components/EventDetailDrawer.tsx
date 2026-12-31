@@ -3,9 +3,15 @@ import { X } from "lucide-react";
 import { ApiError, apiClient } from "../api/client";
 import type { EventDetailResponse, FeedItemResponse } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
-import { FeedItemIcon, ICON_STROKE } from "./Icon";
+import { ICON_STROKE } from "./Icon";
 import { SourceBadge } from "./SourceBadge";
 import { StatePanel } from "./StatePanel";
+import {
+  SESSION_ENDED_MESSAGE,
+  formatDeliveryStatus,
+  formatEventStatus,
+  formatEventType,
+} from "../lib/labels";
 import styles from "./EventDetailDrawer.module.css";
 
 type LoadState = "loading" | "ready" | "error";
@@ -33,7 +39,7 @@ export interface EventDetailDrawerProps {
 }
 
 export function EventDetailDrawer({ item, onClose }: EventDetailDrawerProps) {
-  const { session, signOut } = useAuth();
+  const { session, isAdmin, signOut } = useAuth();
   const token = session?.token ?? "";
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -85,7 +91,7 @@ export function EventDetailDrawer({ item, onClose }: EventDetailDrawerProps) {
           return;
         }
         if (err instanceof ApiError && err.status === 401) {
-          signOut("Your session has ended. Paste a new token to continue.");
+          signOut(SESSION_ENDED_MESSAGE);
           return;
         }
         if (err instanceof ApiError && err.status === 404) {
@@ -117,10 +123,10 @@ export function EventDetailDrawer({ item, onClose }: EventDetailDrawerProps) {
       >
         <header className={styles.header}>
           <div className={styles.titleGroup}>
-            <FeedItemIcon name={item.icon} eventType={item.type} />
             <h2 id="event-detail-title" className={styles.title}>
-              Event #{item.eventId}
+              {formatEventType(item.type)}
             </h2>
+            <SourceBadge source={item.source} />
           </div>
           <button
             ref={closeRef}
@@ -134,10 +140,10 @@ export function EventDetailDrawer({ item, onClose }: EventDetailDrawerProps) {
         </header>
 
         <div className={styles.body}>
-          <p className={styles.summaryText}>{item.renderedText}</p>
-          <div>
-            <SourceBadge source={item.source} />
-          </div>
+          <p className={styles.summaryText}>
+            {item.renderedText}
+            {item.notable ? <span className={styles.notableTag}>Notable</span> : null}
+          </p>
 
           {loadState === "loading" ? (
             <StatePanel kind="loading" />
@@ -152,22 +158,21 @@ export function EventDetailDrawer({ item, onClose }: EventDetailDrawerProps) {
             <>
               <section className={styles.section} aria-labelledby="event-processing-heading">
                 <h3 id="event-processing-heading" className={styles.sectionTitle}>
-                  Processing
+                  Details
                 </h3>
-                <dl className={`${styles.metaGrid} tabular`}>
+                <dl className={styles.metaGrid}>
                   <dt>Status</dt>
-                  <dd>{detail.status}</dd>
-                  <dt>Attempts</dt>
-                  <dd>{detail.attempts}</dd>
-                  <dt>External ID</dt>
-                  <dd>{detail.externalId}</dd>
-                  <dt>Type</dt>
-                  <dd>{detail.type}</dd>
-                  <dt>Actor</dt>
+                  <dd>{formatEventStatus(detail.status)}</dd>
+                  <dt>Event</dt>
+                  <dd>
+                    {formatEventType(detail.type)}
+                    {isAdmin ? <span className={styles.rawSub}> ({detail.type})</span> : null}
+                  </dd>
+                  <dt>Person</dt>
                   <dd>{detail.actor ?? "—"}</dd>
                   {detail.actorId ? (
                     <>
-                      <dt>Actor ID</dt>
+                      <dt>Person ID</dt>
                       <dd>{detail.actorId}</dd>
                     </>
                   ) : null}
@@ -177,9 +182,13 @@ export function EventDetailDrawer({ item, onClose }: EventDetailDrawerProps) {
                   <dd>{formatDateTime(detail.occurredAt)}</dd>
                   <dt>Received</dt>
                   <dd>{formatDateTime(detail.receivedAt)}</dd>
+                  <dt>Attempts</dt>
+                  <dd>{detail.attempts}</dd>
+                  <dt>External ID</dt>
+                  <dd>{detail.externalId}</dd>
                 </dl>
                 {detail.failureReason ? (
-                  <p className={styles.errorBox}>Failure reason: {detail.failureReason}</p>
+                  <p className={styles.errorBox}>Why it failed: {detail.failureReason}</p>
                 ) : null}
               </section>
 
@@ -189,12 +198,12 @@ export function EventDetailDrawer({ item, onClose }: EventDetailDrawerProps) {
                 </h3>
                 {detail.notification ? (
                   <>
-                    <dl className={`${styles.metaGrid} tabular`}>
+                    <dl className={styles.metaGrid}>
                       <dt>Status</dt>
-                      <dd>{detail.notification.status}</dd>
+                      <dd>{formatDeliveryStatus(detail.notification.status)}</dd>
                       <dt>Attempts</dt>
                       <dd>{detail.notification.attempts}</dd>
-                      <dt>{detail.notification.sentAt ? "Sent at" : "Next attempt"}</dt>
+                      <dt>{detail.notification.sentAt ? "Sent" : "Next try"}</dt>
                       <dd>
                         {formatDateTime(
                           detail.notification.sentAt ?? detail.notification.nextAttemptAt,
@@ -203,12 +212,12 @@ export function EventDetailDrawer({ item, onClose }: EventDetailDrawerProps) {
                     </dl>
                     {detail.notification.lastError ? (
                       <p className={styles.errorBox}>
-                        Last error: {detail.notification.lastError}
+                        Error: {detail.notification.lastError}
                       </p>
                     ) : null}
                   </>
                 ) : (
-                  <p className={styles.summaryText}>No Slack notification for this event.</p>
+                  <p className={styles.mutedText}>No Slack message for this event.</p>
                 )}
               </section>
 

@@ -61,9 +61,10 @@ describe("LoginPage", () => {
 
     // Success shows signed-in display name and enters Live feed.
     await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByRole("heading", { name: "Live feed" })).toBeInTheDocument();
-    expect(screen.getByText("Asha Rao")).toBeInTheDocument();
-    expect(screen.getByText("Member")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Live feed" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Latest" })).toBeInTheDocument();
+    expect(screen.getAllByText(/Asha Rao, member/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/Paste a new token/)).not.toBeInTheDocument();
   });
 
   it("shows expired session notice when stored token is expired", async () => {

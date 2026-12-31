@@ -63,7 +63,8 @@ describe("RegisterPage", () => {
     expect(await screen.findByText(/must be a valid email address/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByRole("heading", { name: "Live feed" })).toBeInTheDocument();
-    expect(screen.getByText("Neha")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Live feed" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Latest" })).toBeInTheDocument();
+    expect(screen.getAllByText(/Neha, member/).length).toBeGreaterThanOrEqual(1);
   });
 });
