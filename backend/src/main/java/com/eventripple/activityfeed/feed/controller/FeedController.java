@@ -69,9 +69,12 @@ public class FeedController {
     }
 
     @GetMapping("/analytics")
-    @Operation(summary = "Hourly event counts by source", description = "Aggregates feed_item over the trailing window (1-168 hours, default 24) using the PRIMARY index range scan.")
-    public FeedAnalyticsResponse getAnalytics(@RequestParam(defaultValue = "24") int hours) {
-        return feedService.getAnalytics(hours);
+    @Operation(summary = "Hourly event counts by source", description = "Aggregates feed_item over the trailing window (1-168 hours, default 24) using the PRIMARY index range scan. Optional offsetMinutes (-840 to 840, default 0) aligns buckets to local hours while keeping bucket timestamps as UTC instants.")
+    public FeedAnalyticsResponse getAnalytics(
+            @RequestParam(defaultValue = "24") int hours,
+            @RequestParam(defaultValue = "0") int offsetMinutes
+    ) {
+        return feedService.getAnalytics(hours, offsetMinutes);
     }
 
     @GetMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
