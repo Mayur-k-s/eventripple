@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sales pipeline</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand-wrap">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <h1 id="app-title" class="brand">Sales pipeline</h1>
+        </div>
+        <div id="user-bar" class="user-bar" hidden>
+          <span id="user-name" class="user-name"></span>
+          <button id="logout-button" type="button" class="link-btn">Log out</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="container">
+      <div id="init-error" class="alert alert-error" role="alert" hidden></div>
+      <div id="notice" class="alert alert-notice" role="status" hidden></div>
+      <div id="error" class="alert alert-error" role="alert" hidden></div>
+
+      <section id="auth-section" class="auth-panel" aria-labelledby="auth-heading" hidden>
+        <h2 id="auth-heading" class="section-heading">Sign in</h2>
+        <p id="auth-subtitle" class="muted">Sign in to update customers and won deals.</p>
+        <form id="auth-form" class="auth-form" novalidate>
+          <div id="auth-name-field" class="field" hidden>
+            <label class="label" for="auth-name">Name</label>
+            <input id="auth-name" class="input" type="text" autocomplete="name" maxlength="128" />
+          </div>
+          <div class="field">
+            <label class="label" for="auth-email">Email</label>
+            <input id="auth-email" class="input" type="email" autocomplete="email" maxlength="255" />
+          </div>
+          <div class="field">
+            <label class="label" for="auth-password">Password</label>
+            <input id="auth-password" class="input" type="password" autocomplete="current-password" maxlength="72" />
+            <span id="auth-password-hint" class="hint" hidden>Use 8 to 72 UTF-8 bytes.</span>
+          </div>
+          <div class="auth-actions">
+            <button id="auth-submit" type="submit" class="btn-primary">Sign in</button>
+            <button id="auth-switch" type="button" class="btn-secondary">Create account</button>
+          </div>
+        </form>
+      </section>
+
+      <main id="workspace" class="board" hidden>
+        <section class="stage" aria-labelledby="stage-customers-heading">
+          <div class="stage-header">
+            <h2 id="stage-customers-heading" class="stage-title">Customers added</h2>
+            <span id="customers-count" class="stage-count">0 recent</span>
+          </div>
+
+          <form id="customer-form" class="stage-form" novalidate>
+            <div class="field">
+              <label class="label" for="customer-name">Customer name</label>
+              <input id="customer-name" class="input" type="text" placeholder="Globex" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label class="label" for="customer-actor">Added by</label>
+              <input id="customer-actor" class="input" type="text" autocomplete="off" />
+            </div>
+            <button id="customer-submit" type="submit" class="btn-primary">Add customer</button>
+          </form>
+
+          <p id="customers-empty" class="empty">No recent customers yet.</p>
+          <div id="customers-list" class="stage-list" hidden></div>
+        </section>
+
+        <section class="stage" aria-labelledby="stage-deals-heading">
+          <div class="stage-header">
+            <h2 id="stage-deals-heading" class="stage-title">Deals won</h2>
+            <span id="deals-count" class="stage-count">0 recent</span>
+          </div>
+
+          <form id="deal-form" class="stage-form" novalidate>
+            <div class="field">
+              <label class="label" for="deal-name">Deal or account</label>
+              <input id="deal-name" class="input" type="text" placeholder="Initech" autocomplete="off" />
+            </div>
+            <div class="deal-row">
+              <div class="field">
+                <label class="label" for="deal-amount">Value</label>
+                <input id="deal-amount" class="input" type="text" inputmode="decimal" value="25000" autocomplete="off" />
+              </div>
+              <div class="field deal-currency">
+                <label class="label" for="deal-currency">Currency</label>
+                <select id="deal-currency" class="input">
+                  <option value="INR">INR</option>
+                  <option value="USD">USD</option>
+                  <option value="EUR">EUR</option>
+                  <option value="GBP">GBP</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label class="label" for="deal-actor">Closed by</label>
+              <input id="deal-actor" class="input" type="text" autocomplete="off" />
+            </div>
+            <button id="deal-submit" type="submit" class="btn-primary">Record won deal</button>
+          </form>
+
+          <p id="deals-empty" class="empty">No recent won deals yet.</p>
+          <div id="deals-list" class="stage-list" hidden></div>
+        </section>
+      </main>
+    </div>
+
+    <script src="/app.js" defer></script>
+  </body>
+</html>
