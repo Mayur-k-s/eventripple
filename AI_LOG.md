@@ -1025,6 +1025,33 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
 - **Problems and fixes:** None (zero merge conflicts).
 - **Still pending:** After pushing `feat/cloud-deploy`, seed `mail.sent`, `mail.bounced`, `leave.requested`, and `leave.approved` on the cloud backend and mint `MAIL_SERVICE_TOKEN` / `HR_SERVICE_TOKEN` signed with the cloud `JWT_SECRET` when running `mail-app`/`hr-app` locally against Render.
 
+### Allow `*_AGGREGATOR_URL` Override in `docker-compose.yml`
+- **Goal / what was asked:** Help the user point the local `eventripple-demo` sample-app containers (`8091`–`8095`) at `https://eventripple-backend.onrender.com` so events update `https://eventripple.vercel.app/live`.
+- **What was built:** Changed `BILLING_AGGREGATOR_URL`, `CRM_AGGREGATOR_URL`, `SUPPORT_AGGREGATOR_URL`, `MAIL_AGGREGATOR_URL`, and `HR_AGGREGATOR_URL` in `docker-compose.yml` from hardcoded `http://nginx:80` to `${<APP>_AGGREGATOR_URL:-http://nginx:80}`.
+- **How it was verified:** Confirmed `https://eventripple-backend.onrender.com/actuator/health` returned `{"groups":["liveness","readiness"],"status":"UP"}` and confirmed `eventripple-demo-crm-app-1` was still targeting `http://nginx:80` (with recent CRM outbox rows `5`–`7` `SENT` locally). Did not switch containers automatically because `JWT_SECRET` for Render is not stored locally in `~/.env.eventripple-cloud` (only key names were checked).
+- **Still pending:** `docker-compose.yml` and this `AI_LOG.md` update are uncommitted locally. User can run the silent `read -r -s JWT_SECRET` command to point all 5 containers at Render.
+
+### Created `review.md`
+- **Goal / what was asked:** Save the exact previous short review reply into `review.md` with nothing else added.
+- **What was built:** Created `review.md` containing the exact text of the previous reply only.
+- **How it was verified:** File written and confirmed via tool output.
+- **Problems and fixes:** None.
+- **Still pending:** `review.md` is uncommitted locally.
+
+### Added Question to `review.md`
+- **Goal / what was asked:** Add the question to `review.md`.
+- **What was built:** Prepended `**Question:** how did u connect local sample apps to the live link updates?` to `review.md`.
+- **How it was verified:** File edit confirmed via tool output.
+- **Problems and fixes:** None.
+- **Still pending:** `review.md` is uncommitted locally.
+
+### Added JWT Linking Command to `review.md`
+- **Goal / what was asked:** Add the command that links the local sample apps to Render via JWT service tokens to `review.md`.
+- **What was built:** Appended the comment-free `zsh` command using `read -r -s JWT_SECRET`, `scripts/mint-dev-token.mjs`, and `docker compose -p eventripple-demo ... up -d --no-deps --wait billing-app crm-app support-app mail-app hr-app` to `review.md` (no secrets written).
+- **How it was verified:** File edit confirmed via tool output.
+- **Problems and fixes:** None.
+- **Still pending:** `review.md` is uncommitted locally.
+
 ---
 
 ## Cloud Free-Tier Deployment Prep — Branch `feat/cloud-deploy` (30 Dec 2026)
@@ -1080,6 +1107,46 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
   - Login snippet initially read `["token"]` instead of `["accessToken"]` (from `AuthResponse`); corrected.
 - **Docs updated:** Added `## Cloud deployment (Vercel + Render + Filess.io MySQL + CloudAMQP)` to `README.md` with the live URLs, outbound HTTPS → Render → Filess.io → CloudAMQP → SSE flow diagram, sleep/dedup behavior, and corrected zsh-safe commands.
 - **Still pending:** Duplicate-event + live-SSE proof check (not yet run by user), Render 15-min sleep/wake recovery proof (not measured), starting CRM (`8092`) and Support (`8093`) pointed at Render, and keeping `feat/cloud-deploy` unmerged until requested.
+
+---
+
+## HR Leave Workflow RBAC & State Machine — Branch `feat/cloud-deploy` (31 Dec 2026)
+
+- **Goal & what was asked:** Replace the single-screen demo shortcut in `hr-app` (where any signed-in user could edit `Submitted by` and approve their own leave) with real server-enforced roles (`EMPLOYEE` vs `HR_ADMIN`), server-derived `actor`, unique leave request IDs, no self-approval, and validated state transitions (`PENDING` → `APPROVED` / `REJECTED`) without editing `V1`/`V2` Flyway migrations.
+- **What was built:**
+  - **Migration (HR-only):** `sample-apps/hr-app/src/main/resources/db/migration/V3__add_hr_leave_workflow.sql` adding `hr_user_role` and `leave_request` (with FK constraints, `CHECK` constraints, unique `request_event_id` / `decision_event_id`, and `version` optimistic locking). `producer-core` `V1` and `V2` untouched (`ci/flyway-checksums.sha256` passes).
+  - **Minimal `producer-core` hooks (zero impact on billing/crm/support/mail):**
+    - `sample-apps/producer-core/src/main/java/com/eventripple/producer/record/service/RecordAccessPolicy.java` (optional access policy hook + `RecordAccessDeniedException`)
+    - `RecordController.java`, `OutboxController.java`, `ProducerExceptionHandler.java` (invoke policies; map denial to `403 FORBIDDEN`)
+    - `RecordService.java` (`createWithEventId` overload sharing transactional record + outbox save)
+    - `ProducerOutboxRepository.java` (`findByEventIdIn`)
+    - `ProducerCoreServicesTest.java` (updated constructors + added `recordAccessPolicyHooksAndDeniedHandlerWork`)
+  - **`hr-app` backend (`com.eventripple.hr`):**
+    - `HrApplication.java` (`@EntityScan`, `@EnableJpaRepositories`, `@EnableConfigurationProperties(HrProperties.class)`)
+    - `common/`: `HrForbiddenException`, `HrNotFoundException`, `HrConflictException`, `HrExceptionHandler` (`403`/`404`/`409` + optimistic lock → `409`), `HrRecordAccessPolicy` (blocks direct `POST /api/records`, `GET /api/records`, `GET /api/outbox` on `hr-app` with `403`)
+    - `config/`: `HrProperties`, `HrApproverBootstrapRunner` (env-only `HR_APPROVER_BOOTSTRAP_EMAIL`/`NAME`/`PASSWORD`, fails fast if only one of email/password is set, validates password policy, no default password)
+    - `role/`: `HrRole`, `HrUserRole`, `HrUserRoleRepository`, `HrRoleService`, `HrUserResponse`, `HrUserController` (`GET /api/hr/me`)
+    - `leave/`: `LeaveStatus`, `LeaveType`, `LeaveRequest`, `LeaveRequestRepository`, `CreateLeaveRequestDto`, `LeaveDecisionRequestDto`, `LeaveRequestResponse`, `LeaveRequestService`, `LeaveRequestController` (`GET/POST /api/leave-requests`, `POST /api/leave-requests/{id}/approve`, `POST /api/leave-requests/{id}/reject`)
+    - `sample-apps/hr-app/src/main/resources/application.yml`, `docker-compose.yml`, `.env.example`, `scripts/seed-sample-templates.mjs` (added `leave.rejected` template)
+  - **`hr-app` UI:** updated `sample-apps/hr-app/src/main/resources/static/{index.html,app.js,styles.css}` (removed editable `Submitted by` input, added role badge, read-only session identity line, `#id` rows, separate Pending vs Approved & Rejected lists, Approve/Reject buttons shown only to `HR_ADMIN` on other users' `PENDING` requests; zero `innerHTML`).
+  - **Tests:** updated `HrArchitectureTest.java` (layered ArchUnit rules), `HrWebMvcTest.java` (asserts `user-role` present and `leave-actor` removed), `sample-apps/hr-app/pom.xml` (test-scoped Testcontainers), added `HrApproverBootstrapRunnerTest.java` and real-MySQL `HrLeaveWorkflowIntegrationTest.java`.
+  - **Docs:** updated `demo/database.md` with `hr_user_role` and `leave_request` tables and ER diagram.
+- **How it was verified (real results):**
+  - `shasum -a 256 -c ci/flyway-checksums.sha256` — all 11 existing migration checksums `OK`.
+  - `node --check sample-apps/hr-app/src/main/resources/static/app.js` — `app.js syntax OK`.
+  - `sample-apps`: `producer-core`, `billing-app`, `crm-app`, `support-app`, `mail-app` all passed `./mvnw -B clean verify` (`producer-core` JaCoCo: **`632/661 = 95.61%` lines**, **`151/171 = 88.30%` branches**, all checks met).
+  - `hr-app`: `./mvnw -B -pl hr-app verify` — **`BUILD SUCCESS`**, **`13/13` tests passed** (`HrWebMvcTest`: 1, `HrLeaveWorkflowIntegrationTest`: 1 against Testcontainers MySQL 8.4.13.1 covering `401` unauth, `403` bypass on `/api/records` & `/api/outbox`, default `EMPLOYEE` role, server-derived actor ignoring spoofed `actor`, duplicate employee names staying distinct, employee privacy, `404` unknown ID, `200` approve/reject with `requestId` in outbox JSON, `409` duplicate decision, `403` self-approval/self-reject ban, `200` peer `HR_ADMIN` approval; `HrApproverBootstrapRunnerTest`: 3; `HrApplicationConfigTest`: 1; `HrArchitectureTest`: 7); `hr-app` JaCoCo: **`277/294 = 94.22%` lines**, **`54/70 = 77.14%` branches**.
+  - Live container rebuild: `docker compose -p eventripple-demo --env-file .env --profile full up -d --build --wait --no-deps hr-app` — image built in `134.5s`, container `eventripple-demo-hr-app-1` **`Healthy`** (`15.3s`).
+  - Live DB & HTTP check: `sample_hr` has `hr_user_role` and `leave_request`, `flyway_schema_history` shows `V3 add hr leave workflow success=1`; `GET /actuator/health` = `{"groups":["liveness","readiness"],"status":"UP"}`; `/index.html` contains `user-role` and `submitter-note` and omits `leave-actor`; unauthenticated `/api/hr/me`, `/api/leave-requests`, `/api/records` return `401`.
+- **Problems and fixes:**
+  - First `producer-core` compile failed on two test constructor calls in `ProducerCoreServicesTest.java` after adding `List<RecordAccessPolicy>` — updated both calls to pass `List.of()`.
+  - First `producer-core` JaCoCo check failed (`93%` lines / `86%` branches) on the new `RecordAccessPolicy` hooks — added `recordAccessPolicyHooksAndDeniedHandlerWork` unit test; passed (`95.61%` / `88.30%`).
+  - First `hr-app` compile failed passing `Map` instead of `JsonNode` to `CreateRecordRequest.data()` — switched to `objectMapper.createObjectNode()`.
+  - `hr-app/pom.xml` lacked test-scoped Testcontainers dependencies for `HrLeaveWorkflowIntegrationTest` — added matching `producer-core`.
+  - First `HrLeaveWorkflowIntegrationTest` run failed substring assertion `"\"type\":\"leave.approved\""` because MySQL formats `JSON` columns with a space after colons — updated assertions to parse with `jsonMapper.readTree(...)`; all 13/13 tests passed.
+  - After the user configured `HR_APPROVER_BOOTSTRAP_*` in `.env`, `hr-admin@example.com` login failed because the container had started at `19:13:01` with a 10-char password and `.env` was edited at `19:13:48` to a 9-char password (`HrApproverBootstrapRunner` does not overwrite an existing user's hash). Verified `id=3` had `0` linked `leave_request` rows, deleted it, force-recreated `eventripple-demo-hr-app-1` (`Healthy` in `12.2s`), and verified `POST /api/auth/login` → `200` and `GET /api/hr/me` → `200 {"id":4,"email":"hr-admin@example.com","displayName":"HR Admin","role":"HR_ADMIN"}` (followed by logout; password never printed).
+- **Design decisions:** Kept `producer-core`'s `V1`–`V2` and `ProducerUser` entity unchanged so `billing`/`crm`/`support`/`mail` schemas stay untouched; isolated HR workflow into `hr_user_role` and `leave_request` in `sample_hr`; defaulted missing `hr_user_role` rows to `EMPLOYEE` (fail-closed least privilege).
+- **Still pending:** Set `HR_APPROVER_BOOTSTRAP_EMAIL` and `HR_APPROVER_BOOTSTRAP_PASSWORD` in `.env` (plus a second `HR_ADMIN` if testing peer approval of an approver's own request) and re-run `up -d hr-app` to test the approver flow live; run `scripts/seed-sample-templates.mjs --app hr` if you want the new `leave.rejected` template seeded into EventRipple. Changes remain uncommitted on `feat/cloud-deploy`.
 
 ---
 

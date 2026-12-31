@@ -95,6 +95,22 @@ erDiagram
     business_record ||--o{ producer_outbox : "record_id"
 ```
 
+#### Extra HR workflow tables (`sample_hr` only — Flyway `V3`)
+
+Added by [V3__add_hr_leave_workflow.sql](../sample-apps/hr-app/src/main/resources/db/migration/V3__add_hr_leave_workflow.sql) so `hr-app` enforces real roles, server-derived actors, no self-approval, and a validated state machine (`producer-core` `V1`–`V2` stay untouched):
+
+| Table | Purpose | Key columns & constraints |
+| --- | --- | --- |
+| `hr_user_role` | Per-user HR role assignment (defaults to `EMPLOYEE` when absent) | `user_id` PK FK → `producer_user.id`; `role` ∈ `('EMPLOYEE','HR_ADMIN')`; `assigned_at` |
+| `leave_request` | Individual leave requests & lifecycle | `id` PK; `employee_name`, `days` (`1..365`), `leave_type` ∈ `('Annual','Sick','Casual')`; `status` ∈ `('PENDING','APPROVED','REJECTED')`; `requested_by_*` FK → `producer_user.id`; `decided_by_*` FK → `producer_user.id`; `decision_note`; `UNIQUE (request_event_id)`, `UNIQUE (decision_event_id)`; `version` (optimistic locking) |
+
+```mermaid
+erDiagram
+    producer_user ||--o| hr_user_role : "user_id"
+    producer_user ||--o{ leave_request : "requested_by_user_id"
+    producer_user ||--o{ leave_request : "decided_by_user_id"
+```
+
 ---
 
 ## 3. Row count snapshot (2026-12-31)

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Billing sample app</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
+<style>body{margin:0}a{color:#0b6446}a:hover{color:#07422e}button:focus-visible,input:focus-visible{outline:2px solid #101820;outline-offset:2px}</style>
+</helmet>
+<div style="min-height: 100%; background: #e9efec; color: #101820; font-family: 'Schibsted Grotesk', sans-serif; font-size: 16px; line-height: 1.45">
+  <header style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; min-height: 64px; padding: 0 40px; background: #0b4a35; color: #fff">
+    <div style="font-size: 19px; font-weight: 700">Billing desk</div>
+    <div style="font-size: 14px">Asha <button type="button" style="margin-left: 16px; border: 0; background: none; color: #fff; font: inherit; text-decoration: underline; cursor: pointer; min-height: 44px">Log out</button></div>
+  </header>
+
+  <div style="max-width: 1120px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px; padding: 32px 24px 48px">
+    <main style="flex: 1 1 400px; min-width: 0; background: #fff; border: 1px solid #c9d5d0; border-radius: 4px; padding: 28px">
+      <div style="display: flex; gap: 24px; border-bottom: 1px solid #c9d5d0; margin-bottom: 24px">
+        <button type="button" onClick="{{ toPayment }}" aria-pressed="{{ isPayment }}" style="min-height: 44px; border: 0; background: none; padding: 0; font: inherit; font-weight: 600; cursor: pointer; box-shadow: {{ payLine }}">Record a payment</button>
+        <button type="button" onClick="{{ toInvoice }}" aria-pressed="{{ isInvoice }}" style="min-height: 44px; border: 0; background: none; padding: 0; font: inherit; font-weight: 600; cursor: pointer; box-shadow: {{ invLine }}">Create an invoice</button>
+      </div>
+      <label for="amount" style="display: block; font-size: 14px; color: #53606b">Amount in rupees</label>
+      <div style="display: flex; align-items: baseline; gap: 8px; border-bottom: 2px solid #101820; margin-bottom: 24px">
+        <span aria-hidden="true" style="font-size: 36px">₹</span>
+        <input id="amount" value="{{ amount }}" onChange="{{ setAmount }}" inputmode="decimal" style="width: 100%; min-width: 0; border: 0; font: inherit; font-size: 56px; font-weight: 700; background: transparent">
+      </div>
+      <label for="customer" style="display: block; font-size: 14px; color: #53606b; margin-bottom: 4px">Customer</label>
+      <input id="customer" value="{{ customer }}" onChange="{{ setCustomer }}" style="box-sizing: border-box; width: 100%; height: 48px; padding: 0 12px; border: 1px solid #8a9a93; border-radius: 4px; font: inherit; margin-bottom: 24px">
+      <button type="button" onClick="{{ save }}" style="width: 100%; min-height: 52px; border: 0; border-radius: 4px; background: #0b6446; color: #fff; font: inherit; font-weight: 700; cursor: pointer">{{ action }}</button>
+      <p style="margin: 12px 0 0; font-size: 14px; color: #53606b">Saved here first, then sent to EventRipple.</p>
+    </main>
+
+    <section aria-label="Recent activity" style="flex: 1 1 440px; min-width: 0">
+      <h1 style="margin: 0 0 12px; font-size: 24px; letter-spacing: -0.01em">Today's entries</h1>
+      <div style="background: #fff; border: 1px solid #c9d5d0; border-radius: 4px">
+        <sc-for list="{{ entries }}" as="e" hint-placeholder-count="4">
+          <div style="display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; padding: 16px 20px; border-bottom: 1px solid #e3e8e6">
+            <div style="flex: 1 1 200px; min-width: 0">
+              <div style="font-weight: 600">{{ e.title }}</div>
+              <div style="font-size: 14px; color: #53606b">{{ e.when }}</div>
+              <div style="font-size: 14px; color: {{ e.tone }}">{{ e.status }}</div>
+            </div>
+            <div style="font-size: 20px; font-weight: 700">{{ e.amount }}</div>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":900}}'>
+class Component extends DCLogic {
+  state = { kind: 'payment', amount: '12,000', customer: 'Acme', added: [] };
+  renderVals() {
+    var s = this.state;
+    var pay = s.kind === 'payment';
+    var ok = '#0b6446';
+    var base = [
+      { title: 'Payment from Acme', when: '23:04', status: 'In EventRipple', tone: ok, amount: '₹12,000' },
+      { title: 'Invoice for Globex', when: '22:19', status: 'In EventRipple', tone: ok, amount: '₹8,250' },
+      { title: 'Payment from Umbrella', when: '20:11', status: 'In EventRipple', tone: ok, amount: '₹4,500' },
+      { title: 'Invoice for Initech', when: '19:08', status: 'Refused by EventRipple: amount is missing', tone: '#a1121f', amount: 'No amount' }
+    ];
+    return {
+      amount: s.amount, customer: s.customer, isPayment: pay, isInvoice: !pay,
+      payLine: pay ? 'inset 0 -3px 0 #0b6446' : 'none',
+      invLine: pay ? 'none' : 'inset 0 -3px 0 #0b6446',
+      action: pay ? 'Record payment' : 'Create invoice',
+      toPayment: () => this.setState({ kind: 'payment' }),
+      toInvoice: () => this.setState({ kind: 'invoice' }),
+      setAmount: (e) => this.setState({ amount: e.target.value }),
+      setCustomer: (e) => this.setState({ customer: e.target.value }),
+      save: () => {
+        if (!s.amount.trim() || !s.customer.trim()) return;
+        this.setState({ added: [{ title: (pay ? 'Payment from ' : 'Invoice for ') + s.customer, when: 'Just now', status: 'Waiting to send', tone: '#53606b', amount: '₹' + s.amount }].concat(s.added) });
+      },
+      entries: s.added.concat(base)
+    };
+  }
+}
+</script>
+</body>
+</html>
