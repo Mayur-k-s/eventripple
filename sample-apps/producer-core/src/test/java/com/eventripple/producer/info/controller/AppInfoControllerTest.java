@@ -13,6 +13,8 @@ class AppInfoControllerTest {
         assertThat(fetch("billing")).isEqualTo(new AppInfoResponse("billing", "Billing"));
         assertThat(fetch("crm")).isEqualTo(new AppInfoResponse("crm", "CRM"));
         assertThat(fetch("support")).isEqualTo(new AppInfoResponse("support", "Support"));
+        assertThat(fetch("mail")).isEqualTo(new AppInfoResponse("mail", "Mail"));
+        assertThat(fetch("hr")).isEqualTo(new AppInfoResponse("hr", "HR"));
         assertThat(fetch("warehouse")).isEqualTo(new AppInfoResponse("warehouse", "Warehouse"));
     }
 

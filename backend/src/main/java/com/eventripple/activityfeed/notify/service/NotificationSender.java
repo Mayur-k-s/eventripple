@@ -60,7 +60,7 @@ public class NotificationSender {
         try {
             sendNextDue();
         } catch (Exception ex) {
-            log.warn("Notification sender tick failed: {}", ex.getClass().getSimpleName());
+            log.warn("Notification sender tick failed", ex);
         }
     }
 
@@ -137,6 +137,7 @@ public class NotificationSender {
                     nowUtc,
                     id
             );
+            log.info("Notification delivery id={} marked SENT after {} attempt(s)", id, attempts);
         });
     }
 

@@ -60,7 +60,7 @@ public class UnprocessedEventSweeper {
         try {
             sweepOnce();
         } catch (Exception ex) {
-            log.warn("Sweeper tick failed: {}", ex.getClass().getSimpleName());
+            log.warn("Sweeper tick failed", ex);
         }
     }
 

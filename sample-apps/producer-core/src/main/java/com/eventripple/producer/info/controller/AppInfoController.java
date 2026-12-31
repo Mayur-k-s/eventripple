@@ -25,6 +25,8 @@ public class AppInfoController {
             case "billing" -> "Billing";
             case "crm" -> "CRM";
             case "support" -> "Support";
+            case "mail" -> "Mail";
+            case "hr" -> "HR";
             default -> source.substring(0, 1).toUpperCase(Locale.ROOT) + source.substring(1);
         };
         return new AppInfoResponse(source, displayName);

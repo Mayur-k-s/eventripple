@@ -7,10 +7,16 @@ services:
       MYSQL_USER: ${DB_USER}
       MYSQL_PASSWORD: ${DB_PASSWORD}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      BILLING_DB_PASSWORD: ${BILLING_DB_PASSWORD:-}
+      CRM_DB_PASSWORD: ${CRM_DB_PASSWORD:-}
+      SUPPORT_DB_PASSWORD: ${SUPPORT_DB_PASSWORD:-}
+      MAIL_DB_PASSWORD: ${MAIL_DB_PASSWORD:-}
+      HR_DB_PASSWORD: ${HR_DB_PASSWORD:-}
     ports:
       - "127.0.0.1:${DB_PORT}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
+      - ./scripts/mysql-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
       interval: 5s
@@ -67,6 +73,7 @@ services:
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
       EVENTRIPPLE_NOTIFY_MODE: ${EVENTRIPPLE_NOTIFY_MODE:-mock}
+      LOG_FILE: /tmp/eventripple-activity-feed.log
 
   app2:
     profiles: ["full"]
@@ -99,18 +106,157 @@ services:
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
       EVENTRIPPLE_NOTIFY_MODE: ${EVENTRIPPLE_NOTIFY_MODE:-mock}
+      LOG_FILE: /tmp/eventripple-activity-feed.log
 
   nginx:
     profiles: ["full"]
-    image: nginx:1.28-alpine
+    build:
+      context: ./frontend
     restart: unless-stopped
     depends_on:
-      - app1
-      - app2
+      app1:
+        condition: service_healthy
+      app2:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${NGINX_PORT:-8082}:80"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+
+  billing-app:
+    profiles: ["full"]
+    build:
+      context: ./sample-apps
+      args:
+        APP_MODULE: billing-app
+        HEALTH_PORT: 8091
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      nginx:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${BILLING_PORT:-8091}:8091"
+    environment:
+      BILLING_SERVER_ADDRESS: 0.0.0.0
+      BILLING_SERVER_PORT: 8091
+      BILLING_DB_HOST: mysql
+      BILLING_DB_PORT: 3306
+      BILLING_DB_NAME: sample_billing
+      BILLING_DB_USER: billing_app
+      BILLING_DB_PASSWORD: ${BILLING_DB_PASSWORD}
+      BILLING_AGGREGATOR_URL: http://nginx:80
+      BILLING_SERVICE_TOKEN: ${BILLING_SERVICE_TOKEN}
+      LOG_FILE: /tmp/billing-app.log
+
+  crm-app:
+    profiles: ["full"]
+    build:
+      context: ./sample-apps
+      args:
+        APP_MODULE: crm-app
+        HEALTH_PORT: 8092
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      nginx:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${CRM_PORT:-8092}:8092"
+    environment:
+      CRM_SERVER_ADDRESS: 0.0.0.0
+      CRM_SERVER_PORT: 8092
+      CRM_DB_HOST: mysql
+      CRM_DB_PORT: 3306
+      CRM_DB_NAME: sample_crm
+      CRM_DB_USER: crm_app
+      CRM_DB_PASSWORD: ${CRM_DB_PASSWORD}
+      CRM_AGGREGATOR_URL: http://nginx:80
+      CRM_SERVICE_TOKEN: ${CRM_SERVICE_TOKEN}
+      LOG_FILE: /tmp/crm-app.log
+
+  support-app:
+    profiles: ["full"]
+    build:
+      context: ./sample-apps
+      args:
+        APP_MODULE: support-app
+        HEALTH_PORT: 8093
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      nginx:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${SUPPORT_PORT:-8093}:8093"
+    environment:
+      SUPPORT_SERVER_ADDRESS: 0.0.0.0
+      SUPPORT_SERVER_PORT: 8093
+      SUPPORT_DB_HOST: mysql
+      SUPPORT_DB_PORT: 3306
+      SUPPORT_DB_NAME: sample_support
+      SUPPORT_DB_USER: support_app
+      SUPPORT_DB_PASSWORD: ${SUPPORT_DB_PASSWORD}
+      SUPPORT_AGGREGATOR_URL: http://nginx:80
+      SUPPORT_SERVICE_TOKEN: ${SUPPORT_SERVICE_TOKEN}
+      LOG_FILE: /tmp/support-app.log
+
+  mail-app:
+    profiles: ["full"]
+    build:
+      context: ./sample-apps
+      args:
+        APP_MODULE: mail-app
+        HEALTH_PORT: 8094
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      nginx:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${MAIL_PORT:-8094}:8094"
+    environment:
+      MAIL_SERVER_ADDRESS: 0.0.0.0
+      MAIL_SERVER_PORT: 8094
+      MAIL_DB_HOST: mysql
+      MAIL_DB_PORT: 3306
+      MAIL_DB_NAME: sample_mail
+      MAIL_DB_USER: mail_app
+      MAIL_DB_PASSWORD: ${MAIL_DB_PASSWORD}
+      MAIL_AGGREGATOR_URL: http://nginx:80
+      MAIL_SERVICE_TOKEN: ${MAIL_SERVICE_TOKEN}
+      LOG_FILE: /tmp/mail-app.log
+
+  hr-app:
+    profiles: ["full"]
+    build:
+      context: ./sample-apps
+      args:
+        APP_MODULE: hr-app
+        HEALTH_PORT: 8095
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      nginx:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${HR_PORT:-8095}:8095"
+    environment:
+      HR_SERVER_ADDRESS: 0.0.0.0
+      HR_SERVER_PORT: 8095
+      HR_DB_HOST: mysql
+      HR_DB_PORT: 3306
+      HR_DB_NAME: sample_hr
+      HR_DB_USER: hr_app
+      HR_DB_PASSWORD: ${HR_DB_PASSWORD}
+      HR_AGGREGATOR_URL: http://nginx:80
+      HR_SERVICE_TOKEN: ${HR_SERVICE_TOKEN}
+      LOG_FILE: /tmp/hr-app.log
 
 volumes:
   mysql-data:

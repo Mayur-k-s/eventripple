@@ -130,31 +130,27 @@ describe("FailedEventsPage", () => {
     const user = userEvent.setup();
     renderWithDataRouter("/failed");
 
-    expect(await screen.findByText("billing event #42")).toBeInTheDocument();
+    expect(await screen.findByText("A Billing event (#42) couldn't be processed")).toBeInTheDocument();
     expect(screen.getByText("Attempts: 4")).toBeInTheDocument();
-    expect(screen.getByText("Broken message #2")).toBeInTheDocument();
-    expect(screen.getByText("Attempts: —")).toBeInTheDocument();
-    expect(screen.getByText(/Cannot be replayed/)).toBeInTheDocument();
+    expect(screen.getByText("A broken message (#2) couldn't be read")).toBeInTheDocument();
+    expect(screen.getByText("Attempts: Unknown")).toBeInTheDocument();
+    expect(screen.getByText(/Cannot be retried/)).toBeInTheDocument();
     expect(screen.getByText("Page 1 of 2 (3 total)")).toBeInTheDocument();
 
-    // Pagination Next/Previous works.
     await user.click(screen.getByRole("button", { name: "Next" }));
-    expect(await screen.findByText("billing event #88")).toBeInTheDocument();
+    expect(await screen.findByText("A Billing event (#88) couldn't be processed")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Previous" }));
-    expect(await screen.findByText("billing event #42")).toBeInTheDocument();
+    expect(await screen.findByText("A Billing event (#42) couldn't be processed")).toBeInTheDocument();
 
-    // Cancel confirmation keeps FAILED row without calling replay.
-    await user.click(screen.getByRole("button", { name: "Replay" }));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(replaySpy).not.toHaveBeenCalled();
 
-    // Confirm replay calls API and shows success notice.
-    await user.click(screen.getByRole("button", { name: "Replay" }));
-    await user.click(screen.getByRole("button", { name: "Confirm replay" }));
-    expect(await screen.findByText(/Replay queued for event #42/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Confirm try again" }));
+    expect(await screen.findByText(/Tried event #42 again/)).toBeInTheDocument();
     expect(replaySpy).toHaveBeenCalledWith(expect.any(String), 1);
 
-    // Filter by status -> empty state -> Show all.
     await user.selectOptions(screen.getByLabelText("Status"), "FAILED");
     expect(await screen.findByText("No failed events match this status.")).toBeInTheDocument();
     expect(listSpy).toHaveBeenLastCalledWith(
@@ -184,28 +180,29 @@ describe("FailedEventsPage", () => {
 
     const user = userEvent.setup();
     renderWithDataRouter("/failed");
-    await screen.findByText("billing event #99");
-    expect(screen.getByText("Failed: not-a-date")).toBeInTheDocument();
+    await screen.findByText("A Billing event (#99) couldn't be processed");
+    expect(screen.getByText("When: not-a-date")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Replay" }));
-    await user.click(screen.getByRole("button", { name: "Confirm replay" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/can't be replayed/);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Confirm try again" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/can't be tried again/);
 
-    await user.click(screen.getByRole("button", { name: "Replay" }));
-    await user.click(screen.getByRole("button", { name: "Confirm replay" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Only admins can replay/);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Confirm try again" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Only admins can try failed events again/);
 
-    await user.click(screen.getByRole("button", { name: "Replay" }));
-    await user.click(screen.getByRole("button", { name: "Confirm replay" }));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Confirm try again" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Failed event not found/);
 
-    await user.click(screen.getByRole("button", { name: "Replay" }));
-    await user.click(screen.getByRole("button", { name: "Confirm replay" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Couldn't replay/);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Confirm try again" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Couldn't try this event again/);
 
-    await user.click(screen.getByRole("button", { name: "Replay" }));
-    await user.click(screen.getByRole("button", { name: "Confirm replay" }));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Confirm try again" }));
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Your session has ended. Sign in again.");
   });
 
   it("handles list 403 and 401 errors", async () => {
@@ -219,5 +216,6 @@ describe("FailedEventsPage", () => {
     expect(await screen.findByText("Only admins can view failed events.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Your session has ended. Sign in again.");
   });
 });

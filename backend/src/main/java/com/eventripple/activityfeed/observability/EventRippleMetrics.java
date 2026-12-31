@@ -4,6 +4,8 @@ import com.eventripple.activityfeed.config.RabbitConfig;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.AmqpAdmin;
 import org.springframework.amqp.core.QueueInformation;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -13,6 +15,8 @@ import java.util.List;
 
 @Component
 public class EventRippleMetrics {
+
+    private static final Logger log = LoggerFactory.getLogger(EventRippleMetrics.class);
 
     private final AmqpAdmin amqpAdmin;
     private final JdbcTemplate jdbcTemplate;
@@ -78,6 +82,7 @@ public class EventRippleMetrics {
             QueueInformation info = amqpAdmin.getQueueInfo(queueName);
             return info == null ? -1L : info.getMessageCount();
         } catch (Exception ex) {
+            log.warn("Could not read queue depth for queue={}", queueName, ex);
             return -1L;
         }
     }
@@ -90,6 +95,7 @@ public class EventRippleMetrics {
             );
             return value == null ? 0L : value;
         } catch (Exception ex) {
+            log.warn("Could not read outbox backlog metric", ex);
             return -1L;
         }
     }
@@ -106,6 +112,7 @@ public class EventRippleMetrics {
             );
             return value == null ? 0L : Math.max(0L, value);
         } catch (Exception ex) {
+            log.warn("Could not read outbox oldest pending age metric", ex);
             return -1L;
         }
     }
@@ -122,6 +129,7 @@ public class EventRippleMetrics {
             );
             return value == null ? 0L : Math.max(0L, value);
         } catch (Exception ex) {
+            log.warn("Could not read notification oldest pending age metric", ex);
             return -1L;
         }
     }

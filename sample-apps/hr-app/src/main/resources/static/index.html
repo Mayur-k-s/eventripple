@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>People &amp; leave</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div id="app-title" class="brand">People &amp; leave</div>
+        <div id="user-bar" class="user-bar" hidden>
+          <span id="user-name" class="user-name"></span>
+          <button id="logout-button" type="button" class="link-btn">Log out</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <div id="init-error" class="banner banner-error" role="alert" hidden></div>
+      <div id="notice" class="banner banner-ok" role="status" hidden></div>
+      <div id="error" class="banner banner-error" role="alert" hidden></div>
+
+      <section id="auth-section" class="auth-panel" aria-labelledby="auth-heading">
+        <h1 id="auth-heading">Sign in</h1>
+        <p id="auth-subtitle" class="muted">Sign in to submit and approve leave requests.</p>
+        <form id="auth-form" novalidate>
+          <div id="auth-name-field" class="field" hidden>
+            <label class="label" for="auth-name">Name *</label>
+            <input id="auth-name" class="input" type="text" autocomplete="name" required />
+          </div>
+          <div class="field">
+            <label class="label" for="auth-email">Email *</label>
+            <input id="auth-email" class="input" type="email" autocomplete="email" required />
+          </div>
+          <div class="field">
+            <label class="label" for="auth-password">Password *</label>
+            <input id="auth-password" class="input" type="password" autocomplete="current-password" maxlength="72" required />
+            <ul id="auth-password-rules" class="pw-rules" aria-label="Password requirements" aria-live="polite" hidden>
+              <li id="rule-length" class="pw-rule" data-met="false">8 to 72 characters</li>
+              <li id="rule-letter" class="pw-rule" data-met="false">At least one letter (A-Z or a-z)</li>
+              <li id="rule-number" class="pw-rule" data-met="false">At least one number (0-9)</li>
+              <li id="rule-special" class="pw-rule" data-met="false">At least one special character (e.g. !@#$%)</li>
+            </ul>
+          </div>
+          <p id="auth-pending-hint" class="pw-pending" role="status" hidden>Fill in all required fields and meet every password rule to create your account.</p>
+          <div class="auth-actions">
+            <button id="auth-submit" type="submit" class="btn-primary">Sign in</button>
+            <button id="auth-switch" type="button" class="btn-secondary">Create account</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="workspace" class="workspace" hidden>
+        <form id="leave-form" class="request-bar" novalidate>
+          <div class="field">
+            <label class="label" for="leave-employee">Employee *</label>
+            <input id="leave-employee" class="input" type="text" placeholder="Priya Nair" required />
+          </div>
+          <div class="field">
+            <label class="label" for="leave-days">Days</label>
+            <input id="leave-days" class="input" type="number" min="1" max="365" value="2" />
+          </div>
+          <div class="field">
+            <label class="label" for="leave-type">Leave type</label>
+            <select id="leave-type" class="input">
+              <option value="Annual">Annual</option>
+              <option value="Sick">Sick</option>
+              <option value="Casual">Casual</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="label" for="leave-actor">Submitted by</label>
+            <input id="leave-actor" class="input" type="text" placeholder="HR coordinator" />
+          </div>
+          <button id="leave-submit" type="submit" class="btn-primary">Request leave</button>
+        </form>
+
+        <section class="queue-section" aria-labelledby="pending-heading">
+          <div class="section-head">
+            <h2 id="pending-heading">Pending leave (recent)</h2>
+            <span id="pending-count" class="count">0</span>
+          </div>
+          <p id="pending-empty" class="empty">No pending leave requests in recent records.</p>
+          <div id="pending-list" class="queue-list" hidden></div>
+        </section>
+
+        <section class="queue-section" aria-labelledby="approved-heading">
+          <div class="section-head">
+            <h2 id="approved-heading">Approved leave (recent)</h2>
+            <span id="approved-count" class="count">0</span>
+          </div>
+          <p id="approved-empty" class="empty">No approved leave requests in recent records.</p>
+          <div id="approved-list" class="queue-list" hidden></div>
+        </section>
+      </section>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

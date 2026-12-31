@@ -22,6 +22,8 @@ const presets = {
   billing: { sub: "billing", roles: ["SERVICE"] },
   crm: { sub: "crm", roles: ["SERVICE"] },
   support: { sub: "support", roles: ["SERVICE"] },
+  mail: { sub: "mail", roles: ["SERVICE"] },
+  hr: { sub: "hr", roles: ["SERVICE"] },
 };
 
 function base64Url(input) {

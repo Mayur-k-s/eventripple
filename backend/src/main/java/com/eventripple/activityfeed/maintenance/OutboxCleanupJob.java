@@ -49,7 +49,7 @@ public class OutboxCleanupJob {
         try {
             cleanupOldPublishedRows();
         } catch (Exception ex) {
-            log.warn("Outbox cleanup tick failed: {}", ex.getClass().getSimpleName());
+            log.warn("Outbox cleanup tick failed", ex);
         }
     }
 

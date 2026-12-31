@@ -57,7 +57,7 @@ public class OutboxRelay {
         try {
             relayOnce();
         } catch (Exception ex) {
-            log.warn("Outbox relay tick failed: {}", ex.getClass().getSimpleName());
+            log.warn("Outbox relay tick failed", ex);
         }
     }
 
@@ -76,6 +76,7 @@ public class OutboxRelay {
                 return 0;
             }
             markPublished(confirmedIds);
+            log.info("Relayed {} outbox row(s) to RabbitMQ", confirmedIds.size());
             return confirmedIds.size();
         });
         return published == null ? 0 : published;
@@ -107,8 +108,7 @@ public class OutboxRelay {
                 );
                 pending.add(new PendingConfirm(row.id(), correlation));
             } catch (Exception ex) {
-                log.warn("Failed to publish outbox row id={} eventId={}: {}",
-                        row.id(), row.eventId(), ex.getClass().getSimpleName());
+                log.warn("Failed to publish outbox row id={} eventId={}", row.id(), row.eventId(), ex);
             }
         }
         return pending;

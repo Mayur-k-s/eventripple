@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, NetworkError, apiClient } from "../api/client";
@@ -50,7 +50,7 @@ describe("SlackDeliveriesPage", () => {
     expect(await screen.findByText("No Slack deliveries yet.")).toBeInTheDocument();
   });
 
-  it("lists SENT, PENDING, and FAILED deliveries, paginates, and filters by status", async () => {
+  it("lists Sent, Waiting, and Failed deliveries in a table, paginates, and filters by status", async () => {
     seedToken(["ADMIN"]);
     const spy = vi
       .spyOn(apiClient, "listNotifications")
@@ -117,18 +117,19 @@ describe("SlackDeliveriesPage", () => {
     const user = userEvent.setup();
     renderWithDataRouter("/deliveries");
 
-    expect(await screen.findByText("billing event #101")).toBeInTheDocument();
-    expect(screen.getByText("SENT")).toBeInTheDocument();
-    expect(screen.getByText("PENDING")).toBeInTheDocument();
-    expect(screen.getByText("FAILED")).toBeInTheDocument();
-    expect(screen.getByText("Last error: Slack webhook returned HTTP 500")).toBeInTheDocument();
-    expect(screen.getByText("Next attempt: not-a-date")).toBeInTheDocument();
-    expect(screen.getByText("Attempts: 5")).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Slack delivery list" });
+    expect(within(table).getByText("Payment of ₹12,000 received from Acme")).toBeInTheDocument();
+    expect(within(table).getByText("Sent")).toBeInTheDocument();
+    expect(within(table).getByText("Waiting")).toBeInTheDocument();
+    expect(within(table).getByText("Failed")).toBeInTheDocument();
+    expect(within(table).getByText("Slack webhook returned HTTP 500")).toBeInTheDocument();
+    expect(within(table).getByText("Next try not-a-date")).toBeInTheDocument();
+    expect(within(table).getByText("5")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByText("Page 2 item")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Previous" }));
-    expect(await screen.findByText("billing event #101")).toBeInTheDocument();
+    expect(await screen.findByText("Payment of ₹12,000 received from Acme")).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Status"), "FAILED");
     expect(await screen.findByText("No Slack deliveries match this status.")).toBeInTheDocument();
@@ -152,5 +153,6 @@ describe("SlackDeliveriesPage", () => {
     expect(await screen.findByText("Only admins can view Slack deliveries.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Your session has ended. Sign in again.");
   });
 });

@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, RotateCcw } from "lucide-react";
 import { ApiError, apiClient } from "../api/client";
 import type { FailedEventResponse, FailedEventStatus } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Button } from "../components/Button";
-import { ICON_SIZE, ICON_STROKE } from "../components/Icon";
 import { Select } from "../components/Input";
 import { SourceBadge } from "../components/SourceBadge";
 import { StatePanel } from "../components/StatePanel";
+import {
+  SESSION_ENDED_MESSAGE,
+  formatAppName,
+  formatFailedStatus,
+} from "../lib/labels";
 import styles from "./FailedEventsPage.module.css";
 
 type LoadState = "loading" | "ready" | "error";
@@ -24,7 +27,6 @@ function formatDateTime(iso: string): string {
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
-    second: "2-digit",
     hour12: false,
   });
 }
@@ -80,7 +82,7 @@ export function FailedEventsPage() {
           return;
         }
         if (err instanceof ApiError && err.status === 401) {
-          signOut("Your session has ended. Paste a new token to continue.");
+          signOut(SESSION_ENDED_MESSAGE);
           return;
         }
         if (err instanceof ApiError && err.status === 403) {
@@ -105,24 +107,24 @@ export function FailedEventsPage() {
     try {
       const result = await apiClient.replayFailedEvent(token, item.id);
       setConfirmingId(null);
-      setNotice(`Replay queued for event #${result.eventId}. Status is now ${result.status}.`);
+      setNotice(`Tried event #${result.eventId} again. Status is now ${formatFailedStatus(result.status)}.`);
       setReloadNonce((n) => n + 1);
     } catch (err: unknown) {
       setConfirmingId(null);
       if (err instanceof ApiError && err.status === 401) {
-        signOut("Your session has ended. Paste a new token to continue.");
+        signOut(SESSION_ENDED_MESSAGE);
         return;
       }
       if (err instanceof ApiError && err.status === 403) {
-        setActionError("Only admins can replay failed events.");
+        setActionError("Only admins can try failed events again.");
         return;
       }
       if (err instanceof ApiError && err.status === 409) {
-        setActionError(err.message || "This event can't be replayed.");
+        setActionError(err.message || "This event can't be tried again.");
         setReloadNonce((n) => n + 1);
         return;
       }
-      setActionError(err instanceof ApiError ? err.message : "Couldn't replay this event.");
+      setActionError(err instanceof ApiError ? err.message : "Couldn't try this event again.");
     } finally {
       setReplayingId(null);
     }
@@ -144,8 +146,8 @@ export function FailedEventsPage() {
             }}
           >
             <option value="">All statuses</option>
-            <option value="FAILED">Failed</option>
-            <option value="REPLAYED">Replayed</option>
+            <option value="FAILED">Needs retry</option>
+            <option value="REPLAYED">Tried again</option>
           </Select>
         </div>
       </header>
@@ -158,7 +160,7 @@ export function FailedEventsPage() {
 
       {actionError ? (
         <div className={styles.errorBanner} role="alert">
-          <strong>Error:</strong> {actionError}
+          {actionError}
         </div>
       ) : null}
 
@@ -193,59 +195,57 @@ export function FailedEventsPage() {
               const canReplay = !isBroken && item.status === "FAILED";
               const isConfirming = confirmingId === item.id;
               const isReplaying = replayingId === item.id;
-              const titleText = isBroken
-                ? `Broken message #${item.id}`
-                : `${item.source ?? "unknown"} event #${item.eventId}`;
+              const whatHappened = isBroken
+                ? `A broken message (#${item.id}) couldn't be read`
+                : `A ${formatAppName(item.source)} event (#${item.eventId}) couldn't be processed`;
 
               return (
                 <article key={item.id} className={styles.row}>
-                  <div className={styles.rowTop}>
-                    <div className={styles.identity}>
-                      {!isBroken ? <SourceBadge source={item.source} /> : null}
-                      <span className={styles.eventTitle}>{titleText}</span>
+                  <div className={styles.rowMain}>
+                    <div className={styles.rowTop}>
+                      <h2 className={isBroken || item.status === "FAILED" ? styles.titleError : styles.title}>
+                        {whatHappened}
+                      </h2>
+                      <span
+                        className={
+                          item.status === "REPLAYED" ? styles.statusDone : styles.statusFailed
+                        }
+                      >
+                        {formatFailedStatus(item.status)}
+                      </span>
                     </div>
-                    <span
-                      className={[
-                        styles.statusBadge,
-                        item.status === "REPLAYED" ? styles.statusReplayed : styles.statusFailed,
-                      ].join(" ")}
-                    >
-                      {item.status === "REPLAYED" ? (
-                        <CheckCircle2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                      ) : (
-                        <AlertTriangle size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                      )}
-                      {item.status}
-                    </span>
-                  </div>
 
-                  <p className={styles.reason}>Reason: {item.reason}</p>
+                    <p className={styles.reason}>Why: {item.reason}</p>
 
-                  <div className={`${styles.metaRow} tabular`}>
-                    <span>
-                      Attempts: {item.attempts === null ? "—" : item.attempts}
-                    </span>
-                    {item.externalId ? <span>ID: {item.externalId}</span> : null}
-                    <span>Failed: {formatDateTime(item.failedAt)}</span>
-                    {item.replayedAt ? <span>Replayed: {formatDateTime(item.replayedAt)}</span> : null}
+                    <div className={styles.metaRow}>
+                      {!isBroken ? <SourceBadge source={item.source} /> : null}
+                      <span>When: {formatDateTime(item.failedAt)}</span>
+                      <span>
+                        Attempts: {item.attempts === null ? "Unknown" : item.attempts}
+                      </span>
+                      {item.externalId ? <span>ID: {item.externalId}</span> : null}
+                      {item.replayedAt ? (
+                        <span>Tried again: {formatDateTime(item.replayedAt)}</span>
+                      ) : null}
+                    </div>
                   </div>
 
                   <div className={styles.actions}>
                     {isBroken ? (
                       <span className={styles.brokenNote}>
-                        Malformed message with no linked event. Cannot be replayed.
+                        No linked event. Cannot be retried.
                       </span>
                     ) : canReplay ? (
                       isConfirming ? (
-                        <div className={styles.confirmBox} role="group" aria-label="Confirm replay">
-                          <span>Replay event #{item.eventId}?</span>
+                        <div className={styles.confirmBox} role="group" aria-label="Confirm try again">
+                          <span>Try event #{item.eventId} again?</span>
                           <Button
                             variant="primary"
                             loading={isReplaying}
-                            loadingLabel="Replaying..."
+                            loadingLabel="Retrying..."
                             onClick={() => void handleConfirmReplay(item)}
                           >
-                            Confirm replay
+                            Confirm try again
                           </Button>
                           <Button
                             variant="secondary"
@@ -257,7 +257,7 @@ export function FailedEventsPage() {
                         </div>
                       ) : (
                         <Button
-                          variant="secondary"
+                          variant="primary"
                           disabled={replayingId !== null}
                           onClick={() => {
                             setNotice(null);
@@ -265,8 +265,7 @@ export function FailedEventsPage() {
                             setConfirmingId(item.id);
                           }}
                         >
-                          <RotateCcw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                          Replay
+                          Try again
                         </Button>
                       )
                     ) : null}
@@ -278,7 +277,7 @@ export function FailedEventsPage() {
 
           {totalPages > 1 ? (
             <nav className={styles.pagination} aria-label="Failed events pagination">
-              <span className={`${styles.pageInfo} tabular`}>
+              <span className={styles.pageInfo}>
                 Page {page + 1} of {totalPages} ({totalElements} total)
               </span>
               <div className={styles.pageButtons}>

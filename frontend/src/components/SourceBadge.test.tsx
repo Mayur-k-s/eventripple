@@ -1,16 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { FeedItemIcon } from "./Icon";
-import { SourceBadge, getSourceTone } from "./SourceBadge";
+import { SourceBadge } from "./SourceBadge";
 
 describe("SourceBadge", () => {
-  it("maps billing, crm, support, and unknown sources to distinct tones with text", () => {
-    expect(getSourceTone("billing")).toBe("billing");
-    expect(getSourceTone("CRM")).toBe("crm");
-    expect(getSourceTone(" support ")).toBe("support");
-    expect(getSourceTone("warehouse")).toBe("neutral");
-    expect(getSourceTone(null)).toBe("neutral");
-
+  it("renders app colour square paired with friendly name for billing, crm, support, and unknown", () => {
     render(
       <div>
         <SourceBadge source="billing" />
@@ -21,25 +15,25 @@ describe("SourceBadge", () => {
       </div>,
     );
 
-    expect(screen.getByText("billing").closest("[data-source-tone]")).toHaveAttribute(
-      "data-source-tone",
+    expect(screen.getByText("Billing").closest("[data-source]")).toHaveAttribute(
+      "data-source",
       "billing",
     );
-    expect(screen.getByText("crm").closest("[data-source-tone]")).toHaveAttribute(
-      "data-source-tone",
+    expect(screen.getByText("CRM").closest("[data-source]")).toHaveAttribute(
+      "data-source",
       "crm",
     );
-    expect(screen.getByText("support").closest("[data-source-tone]")).toHaveAttribute(
-      "data-source-tone",
+    expect(screen.getByText("Support").closest("[data-source]")).toHaveAttribute(
+      "data-source",
       "support",
     );
-    expect(screen.getByText("custom-app").closest("[data-source-tone]")).toHaveAttribute(
-      "data-source-tone",
-      "neutral",
+    expect(screen.getByText("Custom-app").closest("[data-source]")).toHaveAttribute(
+      "data-source",
+      "custom-app",
     );
-    expect(screen.getByText("unknown").closest("[data-source-tone]")).toHaveAttribute(
-      "data-source-tone",
-      "neutral",
+    expect(screen.getByText("Unknown app").closest("[data-source]")).toHaveAttribute(
+      "data-source",
+      "unknown",
     );
   });
 

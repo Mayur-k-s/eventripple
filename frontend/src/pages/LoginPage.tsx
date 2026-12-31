@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
+import { RippleMark } from "../components/AppShell";
 import { Button } from "../components/Button";
 import { Input } from "../components/Input";
 import styles from "./AuthPage.module.css";
@@ -43,81 +44,91 @@ export function LoginPage() {
 
   return (
     <div className={styles.page}>
-      <div className={styles.stripe} aria-hidden="true" />
-      <main className={styles.container}>
-        <header className={styles.header}>
-          <span className={styles.wordmark}>EventRipple</span>
-          <h1>Sign in</h1>
-        </header>
+      <main className={styles.layout}>
+        <section className={styles.intro} aria-label="About EventRipple">
+          <span className={styles.brand}>
+            <RippleMark size={30} />
+            <span>EventRipple</span>
+          </span>
+          <p className={styles.tagline}>
+            See what happened across billing, CRM and support.
+          </p>
+        </section>
 
-        {authNotice && !formError ? (
-          <div className={styles.notice} role="status">
-            <strong>Notice:</strong> {authNotice}
-          </div>
-        ) : null}
-
-        {formError ? (
-          <div className={styles.errorBanner} role="alert">
-            {formError}
-          </div>
-        ) : null}
-
-        <form className={styles.card} onSubmit={handleSubmit} noValidate>
-          <Input
-            id="login-email"
-            name="email"
-            type="email"
-            label="Email"
-            autoComplete="email"
-            error={fieldErrors.email}
-            value={email}
-            onChange={(event) => {
-              setEmail(event.target.value);
-              if (fieldErrors.email) {
-                setFieldErrors((prev) => ({ ...prev, email: "" }));
-              }
-            }}
-            disabled={submitting}
-          />
-
-          <Input
-            id="login-password"
-            name="password"
-            type="password"
-            label="Password"
-            autoComplete="current-password"
-            error={fieldErrors.password}
-            value={password}
-            onChange={(event) => {
-              setPassword(event.target.value);
-              if (fieldErrors.password) {
-                setFieldErrors((prev) => ({ ...prev, password: "" }));
-              }
-            }}
-            disabled={submitting}
-          />
-
-          <Button
-            type="submit"
-            variant="primary"
-            className={styles.submitButton}
-            loading={submitting}
-            loadingLabel="Signing in..."
-          >
+        <section className={styles.formColumn} aria-labelledby="login-heading">
+          <h1 id="login-heading" className={styles.heading}>
             Sign in
-          </Button>
-        </form>
+          </h1>
 
-        <p className={styles.switchRow}>
-          New here?{" "}
-          <Link className={styles.switchLink} to="/register">
-            Create an account
-          </Link>
-        </p>
+          {authNotice && !formError ? (
+            <div className={styles.notice} role="status">
+              {authNotice}
+            </div>
+          ) : null}
 
-        <p className={styles.footnote}>
-          Sessions expire after 1 hour. Sign out clears this tab only and does not revoke an issued token.
-        </p>
+          {formError ? (
+            <div className={styles.errorBanner} role="alert">
+              {formError}
+            </div>
+          ) : null}
+
+          <form className={styles.form} onSubmit={handleSubmit} noValidate>
+            <Input
+              id="login-email"
+              name="email"
+              type="email"
+              label="Email *"
+              autoComplete="email"
+              required
+              error={fieldErrors.email}
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                if (fieldErrors.email) {
+                  setFieldErrors((prev) => ({ ...prev, email: "" }));
+                }
+              }}
+              disabled={submitting}
+            />
+
+            <Input
+              id="login-password"
+              name="password"
+              type="password"
+              label="Password *"
+              autoComplete="current-password"
+              required
+              error={fieldErrors.password}
+              value={password}
+              onChange={(event) => {
+                setPassword(event.target.value);
+                if (fieldErrors.password) {
+                  setFieldErrors((prev) => ({ ...prev, password: "" }));
+                }
+              }}
+              disabled={submitting}
+            />
+
+            <Button
+              type="submit"
+              variant="primary"
+              className={styles.submitButton}
+              loading={submitting}
+              loadingLabel="Signing in..."
+            >
+              Sign in
+            </Button>
+          </form>
+
+          <p className={styles.switchRow}>
+            New here?{" "}
+            <Link className={styles.switchLink} to="/register">
+              Create an account
+            </Link>
+          </p>
+
+          <p className={styles.footnote}>You&apos;ll be signed out after 1 hour.</p>
+        </section>
       </main>
     </div>
   );

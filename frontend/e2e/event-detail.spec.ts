@@ -58,7 +58,7 @@ test("event detail drawer: member sees status only; admin sees raw data and Slac
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(`Event #${accepted.eventId}`);
-  await expect(dialog).toContainText("PROCESSED");
+  await expect(dialog).toContainText("In feed");
   await expect(dialog).not.toContainText(secretValue);
   await expect(dialog).not.toContainText("Event data");
 

@@ -12,6 +12,7 @@ FROM eclipse-temurin:25.0.2_10-jre
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/* \
     && groupadd --system eventripple && useradd --system --gid eventripple eventripple
 WORKDIR /app
+RUN mkdir -p /app/logs && chown eventripple:eventripple /app/logs
 COPY --from=build /app/target/activity-feed-*.jar app.jar
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=65.0 -XX:MaxMetaspaceSize=160m -Xss256k"
 USER eventripple

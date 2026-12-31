@@ -1,23 +1,59 @@
+.loadingList {
+  border-top: 1px solid var(--color-ink);
+}
+
+.loadingRow {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 72px;
+  gap: var(--space-4);
+  align-items: center;
+  min-height: 54px;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-row-line);
+}
+
+.bar {
+  height: 12px;
+  background-color: var(--color-selected);
+  border-radius: 3px;
+}
+
+.barTime {
+  width: 40px;
+}
+
+.barEvent {
+  width: min(440px, 75%);
+}
+
+.barSource {
+  width: 56px;
+  justify-self: end;
+}
+
 .panel {
-  padding: var(--space-6) var(--space-4);
-  background-color: var(--color-surface);
-  border-bottom: 1px solid var(--color-border);
-  border-left: 3px solid transparent;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-3);
+  padding: var(--space-6) 0;
+  border-top: 1px solid var(--color-hairline);
+  border-bottom: 1px solid var(--color-row-line);
 }
 
 .errorPanel {
-  border-left-color: var(--color-error);
+  border-top-color: var(--color-error);
+  padding: var(--space-5);
   background-color: var(--color-error-bg);
+  border: 1px solid var(--color-error-border);
+  border-left: 3px solid var(--color-error);
+  border-radius: var(--radius-control);
 }
 
 .stateLabel {
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
-  color: var(--color-text-muted);
+  color: var(--color-muted);
 }
 
 .errorLabel {
@@ -25,45 +61,8 @@
 }
 
 .message {
-  font-size: var(--text-sm);
-  color: var(--color-text);
-  max-width: 56ch;
-}
-
-.loadingList {
-  min-width: 0;
-}
-
-.loadingRow {
-  display: grid;
-  grid-template-columns: var(--col-time) minmax(0, 1fr) var(--col-source);
-  gap: var(--space-4);
-  align-items: center;
-  align-content: center;
-  min-height: 56px;
-  padding: var(--space-3) var(--space-4);
-  background-color: var(--color-surface);
-  border-bottom: 1px solid var(--color-border);
-  border-left: 3px solid transparent;
-}
-
-.bar {
-  height: var(--space-3);
-  background-color: var(--color-surface-subtle);
-  border-radius: var(--radius-sm);
-}
-
-.barTime {
-  width: 44px;
-}
-
-.barEvent {
-  width: 68%;
-}
-
-.barSource {
-  width: 64px;
-  justify-self: end;
+  font-size: var(--text-md);
+  color: var(--color-ink);
 }
 
 @media (max-width: 767px) {
@@ -74,9 +73,5 @@
 
   .barSource {
     display: none;
-  }
-
-  .barEvent {
-    width: 82%;
   }
 }

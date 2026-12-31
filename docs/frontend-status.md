@@ -1,8 +1,7 @@
 # Frontend Status Report
 
-- **Branch:** `ci-coverage-docs`
-- **Based on commit:** `3712c48` (`test(e2e): complete A-Z verification and test report`)
-- **Source of truth:** current codebase (`frontend/`, `sample-apps/producer-core/src/main/resources/static/`), verified against [docs/design.md](design.md) and [docs/test-report.md](test-report.md).
+- **Branch:** `ui-redesign` (branched from `main` `5656773`)
+- **Source of truth:** current codebase (`frontend/`, `sample-apps/{billing-app,crm-app,support-app}/src/main/resources/static/`), updated against [docs/design.md](design.md) Section 10.
 
 ---
 
@@ -10,15 +9,15 @@
 
 | Route | Page / file | What the user can do | Access | API calls | Status | Verification |
 | --- | --- | --- | --- | --- | --- | --- |
-| *(unauthenticated)* | `TokenGatePage` (`frontend/src/pages/TokenGatePage.tsx`) | Paste HS256 JWT; validates format, `exp`, and rejects `SERVICE`-only tokens; stores in `sessionStorage`; verifies against backend before entering app | Public (no session) | `GET /api/feed?limit=1` (via `AuthContext.signIn`) | Done | Unit + E2E (`full-az.spec.ts`) + `360px`/`1440px` screenshots |
-| `/` | Redirect (`frontend/src/App.tsx`) | Redirects to `/live` | Signed-in (`ADMIN`, `USER`) | — | Done | Unit + E2E |
-| `/live` | `LiveFeedPage` (`frontend/src/pages/LiveFeedPage.tsx`) | View newest feed items grouped by local day with `Notable` marker, semantic source badges & event-type icons, SSE live status, `Show N new events`, `Load older`, reconnect catch-up, **hourly 24h analytics strip**, **event detail drawer**, **keyboard shortcuts** (`j`/`k`/`Enter`/`r`/`/`/`?`/`Esc`), loading/empty/error/disconnected states | `ADMIN`, `USER` | `GET /api/feed`, `GET /api/feed/updates`, `GET /api/feed/stream`, `GET /api/feed/analytics?hours=24`, `GET /api/events/{id}` | Done | Unit + E2E (`live-feed`, `analytics`, `event-detail`, `shortcuts`, `full-az`) + screenshots |
-| `/history` | `HistoryPage` (`frontend/src/pages/HistoryPage.tsx`) | Filter by Person (`actorId` or `actor`, never both), Source, Type, From/To local dates (exclusive next-day `to`), Clear filters, URL-synced filters, stale-response guard, `Load older`, **event detail drawer**, **keyboard shortcuts**, responsive panel/toggle, loading/empty/no-matches/error/facets-failed states | `ADMIN`, `USER` | `GET /api/feed`, `GET /api/feed/facets`, `GET /api/events/{id}` | Done | Unit + E2E (`history-filters`, `shortcuts`, `full-az`) + screenshots |
-| `/rules` | `RuleEditorPage` (`frontend/src/pages/RuleEditorPage.tsx`) | List rules; live debounced draft preview with editable sample data; **Admin:** create (`Create rule`), edit (`Save changes`), revert, inline delete confirm, stale-version `409` reload, unsaved-change guard (`useBlocker` + `beforeunload`); **Member:** read-only with notice | `ADMIN` (write), `USER` (read + preview) | `GET/POST/PUT/DELETE /api/feed-templates`, `POST /api/feed-templates/preview` | Done | Unit + E2E (`full-az.spec.ts`) + screenshots |
-| `/emit` | `EmitTestEventPage` (`frontend/src/pages/EmitTestEventPage.tsx`) | Prefilled `payment.received` form with JSON `data` editor; sends test event; disables Send after success until `New event`; `Send again` resends exact original payload (omits `id` when blank); network-error retry keeps `id` & `occurredAt`; shows field & unmatched `400`, `401`, `403`, `413` errors | `ADMIN` only (`AdminOnlyRoute`) | `POST /api/events/test` | Done | Unit + E2E (`full-az.spec.ts`) + screenshots |
-| `/failed` | `FailedEventsPage` (`frontend/src/pages/FailedEventsPage.tsx`) | Status filter (`FAILED`/`REPLAYED`), pagination, reason, nullable `attempts`, source badge, broken-message guard (`eventId === null`), inline replay confirmation, success & `401`/`403`/`409`/network error messages | `ADMIN` only (`AdminOnlyRoute`) | `GET /api/failed-events`, `POST /api/failed-events/{id}/replay` | Done | Unit + E2E (`failed-events.spec.ts`, `full-az.spec.ts`) + screenshots |
-| `/deliveries` | `SlackDeliveriesPage` (`frontend/src/pages/SlackDeliveriesPage.tsx`) | Status filter (`PENDING`/`SENT`/`FAILED`), pagination, status icon+text, `attempts`, `lastError`, `sentAt`/`nextAttemptAt`, source badge & event-type icon, loading/empty/error states | `ADMIN` only (`AdminOnlyRoute`) | `GET /api/notifications` | Done | Unit + E2E (`slack-deliveries.spec.ts`, `full-az.spec.ts`) + screenshots |
-| `*` | Redirect (`frontend/src/App.tsx`) | Redirects unknown routes to `/live` | Signed-in | — | Done | Unit tests |
+| `/login` | `LoginPage` (`frontend/src/pages/LoginPage.tsx`) | Two-column sign-in screen (`"See what happened across billing, CRM and support."`, `"You'll be signed out after 1 hour."`); email/password validation, `401`/`429`/network error handling | Public | `POST /api/auth/login` | Done | Unit + `360px`/`1440px` screenshots (`0px` overflow) |
+| `/register` | `RegisterPage` (`frontend/src/pages/RegisterPage.tsx`) | Two-column registration screen; validates 8–72 UTF-8 byte password; always creates `USER` account | Public | `POST /api/auth/register` | Done | Unit + `360px`/`1440px` screenshots (`0px` overflow) |
+| `/` | Redirect (`frontend/src/App.tsx`) | Redirects to `/live` | Signed-in (`ADMIN`, `USER`) | — | Done | Unit tests |
+| `/live` | `LiveFeedPage` (`frontend/src/pages/LiveFeedPage.tsx`) | Date heading + SSE connection status, summary sentence, **one single 220 px stacked hourly `ActivityChart`** (legend filter inside header, dynamic app list with unknown fallback, `?source=` URL filter, yesterday ticks, peak label, faded `"so far"` current hour, tooltip, `"Show as table"` toggle), feed rows grouped by local day with safe bolding + `#ffe79a` `Notable` highlight, `"Show N new events"`, `"Load earlier events"`, **admin-only `Needs attention` column** (failed events with inline `"Try again"` confirm, waiting/failed Slack deliveries), event detail drawer, keyboard shortcuts (`j`/`k`/`Enter`/`r`/`/`/`?`/`Esc`) | `ADMIN`, `USER` | `GET /api/feed`, `GET /api/feed/updates`, `GET /api/feed/stream`, `GET /api/feed/analytics?hours=72&offsetMinutes=...`, `GET /api/events/{id}`, admin: `GET /api/failed-events?status=FAILED`, `POST /api/failed-events/{id}/replay`, `GET /api/notifications?status=PENDING\|FAILED` | Done | Unit + `360px`/`1440px` screenshots (`0px` overflow) + visual inspection |
+| `/history` | `HistoryPage` (`frontend/src/pages/HistoryPage.tsx`) | Single-row filters above results (`Person`, `App`, `Event`, `From`, `To`, `Clear filters`; behind `"Filters"` button on phones), URL-synced filters, cursor paging, `FeedRow` results, drawer, keyboard shortcuts | `ADMIN`, `USER` | `GET /api/feed`, `GET /api/feed/facets`, `GET /api/events/{id}` | Done | Unit + `360px`/`1440px` screenshots (`0px` overflow) + visual inspection |
+| `/rules` | `RuleEditorPage` (`frontend/src/pages/RuleEditorPage.tsx`) | **Feed wording:** rule list on left, editor on right; large live preview above fields; variable buttons inserting at cursor; sample JSON under `"Change sample data"` disclosure; icon buttons with plain names; inline delete confirm, `409` conflict reload, unsaved-change guard; read-only for members | `ADMIN` (write), `USER` (read + preview) | `GET/POST/PUT/DELETE /api/feed-templates`, `POST /api/feed-templates/preview` | Done | Unit + `360px`/`1440px` screenshots (`0px` overflow) + visual inspection |
+| `/emit` | `EmitTestEventPage` (`frontend/src/pages/EmitTestEventPage.tsx`) | **Send a test:** pick App and Event first, then needed fields only (amount + currency for billing/won deals); Event ID, Actor ID, time, and raw JSON under `"Advanced"`; shows accepted status returned by API | `ADMIN` only | `POST /api/events/test` | Done | Unit + `360px`/`1440px` screenshots (`0px` overflow) + visual inspection |
+| `/failed` | `FailedEventsPage` (`frontend/src/pages/FailedEventsPage.tsx`) | Problem list with what happened, why, when, attempts, plain status (`Needs retry`, `Tried again`), inline `"Try again"` confirmation, non-retryable broken messages, status filter aligned inline with heading | `ADMIN` only | `GET /api/failed-events`, `POST /api/failed-events/{id}/replay` | Done | Unit + `360px`/`1440px` screenshots (`0px` overflow) + visual inspection |
+| `/deliveries` | `SlackDeliveriesPage` (`frontend/src/pages/SlackDeliveriesPage.tsx`) | Table (stacks on phones) with message, app, status in words (`Waiting`, `Sent`, `Failed`), attempts (`.table-num`), sent/next try, error, inline status filter, and paging | `ADMIN` only | `GET /api/notifications` | Done | Unit + `360px`/`1440px` screenshots (`0px` overflow) + visual inspection |
 
 ---
 
@@ -26,47 +25,31 @@
 
 | Part | File(s) | What it implements | Status | Verification |
 | --- | --- | --- | --- | --- |
-| **Auth & JWT parsing** | `frontend/src/auth/{token.ts,AuthContext.tsx}` | Parses base64url JWT, checks `exp`, normalizes `roles`/`role`, maps `ADMIN`/`USER`, rejects `SERVICE`-only tokens, persists in `sessionStorage` (`eventripple.jwt`), auto signs out at expiry | Done | Unit + E2E |
-| **Navigation & layout shell** | `frontend/src/components/AppShell.tsx` | Role-aware navy rail (`6` links for `ADMIN`, `3` for `USER`), subject/role footer, `Sign out`, mobile top bar + slide-out drawer with backdrop and `Escape` close | Done | Unit + E2E + screenshots |
-| **UI components** | `frontend/src/components/{Button,Input,FeedRow,SourceBadge,EventDetailDrawer,ShortcutsDialog,AnalyticsStrip,StatePanel,Icon}.tsx` | Buttons, inputs/selects/textareas, interactive `FeedRow` with notable bar + `SourceBadge` (green billing / violet crm / amber support / neutral unknown, always icon+text), `EventDetailDrawer` (role-aware sensitive fields enforced by backend), `ShortcutsDialog`, `AnalyticsStrip`, `StatePanel`, `FeedItemIcon` (`eventType` fallback) | Done | Unit + E2E + screenshots |
-| **Keyboard shortcuts hook** | `frontend/src/hooks/useFeedShortcuts.ts` | `j`/`k`, `Enter`, `r`, `/`, `?`, `Escape`; ignores editable controls (`input`/`textarea`/`select`/`contentEditable`) and `Ctrl`/`Meta`/`Alt` | Done | Unit + E2E |
-| **API client & SSE** | `frontend/src/api/{client.ts,sse.ts,types.ts}` | Single module for all REST/SSE calls (`Authorization: Bearer` header only); incremental `fetch()` SSE parser with exponential reconnect & watermark catch-up via `/api/feed/updates` | Done | Unit + E2E |
-| **Formatting & filter utils** | `frontend/src/lib/{format,feedDetails,historyFilters}.ts` | Local time & day-heading grouping + midnight timer; word-boundary detail deduplication; URL filter parsing, `actorId`/`actor` exclusivity, exclusive next-day `to`, `from > to` validation | Done | Unit + E2E |
-| **Styling & fonts** | `frontend/src/main.tsx`, `frontend/src/styles/{tokens,global}.css` | Self-hosted `@fontsource/sora` and `@fontsource/dm-sans`; CSS custom properties incl. WCAG AA source role tokens | Done | Unit + build + screenshots |
+| **Typography & tokens** | `frontend/src/main.tsx`, `frontend/src/styles/{tokens,global}.css` | Self-hosted `@fontsource/schibsted-grotesk@5.3.1` (400/500/600/700; Sora & DM Sans removed), flat palette, `6 px` controls, `4 px` bar tops, `44 px` touch targets, `.table-num` tabular figures strictly for table number columns | Done | Build + grep audit + screenshots |
+| **Top-bar app shell** | `frontend/src/components/AppShell.{tsx,module.css}` | 64 px top bar with ripple mark + `EventRipple`, role-aware links, `3 px` blue active underline, user name/role + `Sign out`, `<900 px` slide-out menu drawer (Escape + backdrop close) | Done | Unit + `360px` drawer screenshot |
+| **Hourly activity chart** | `frontend/src/components/ActivityChart.{tsx,module.css}` | Single 220 px stacked bar chart grouped by browser local day, legend filter buttons (`aria-pressed`), yesterday 2 px ink markers, peak label, tooltip on hover/focus/tap, faded current hour `"so far"`, `"Show as table"` toggle | Done | Unit + screenshots |
+| **Labels & safe highlighting** | `frontend/src/lib/labels.ts` | `SESSION_ENDED_MESSAGE` (`"Your session has ended. Sign in again."`), friendly app/event/status/icon labels, safe word-boundary bolding for `subject` and money amounts (never `innerHTML`) | Done | Unit + grep audit |
+| **API client & SSE** | `frontend/src/api/{client,sse,types}.ts` | Single REST/SSE module; `getFeedAnalytics` defaults to `hours=72` and sends `offsetMinutes = -new Date().getTimezoneOffset()` | Done | Unit |
+| **Drawers & dialogs** | `EventDetailDrawer.{tsx,module.css}`, `ShortcutsDialog.{tsx,module.css}`, `FeedRow.{tsx,module.css}`, `SourceBadge.{tsx,module.css}` | Restyled drawer/dialog with friendly labels & role-scoped fields; `FeedRow` with app square, safe bold text, `#ffe79a` `Notable` highlight (flush-left on wrap at 360 px) | Done | Unit + screenshots |
 
 ---
 
-## 3. Sample apps UI (`sample-apps/`)
+## 3. Sample apps UI (3 separate plain HTML/CSS/JS products)
 
-One shared plain HTML/CSS/JS page (`sample-apps/producer-core/src/main/resources/static/{index.html,styles.css,app.js}` — no React, Vite, or npm) served directly by each Spring Boot app. Uses `document.createElement`/`createElementNS` and `textContent` only (zero unsafe HTML sinks), `data-source` accents matching the dashboard, source badge, safe inline SVG icons per event type, and `[hidden] { display: none !important; }` (fixed in Phase 7 so Support hides Amount/Currency).
+Moved out of `producer-core` into each app's own `src/main/resources/static/{index.html,styles.css,app.js}`. Zero build step, zero CDN, zero `innerHTML` (not even in comments). Shared backend auth, CSRF + single retry, `2 s` polling, and status wording (`PENDING` `"Waiting to send"`, `SENT` `"In EventRipple"`, `FAILED` `"Not accepted"` + `lastError`).
 
-| App | Port | Buttons / events sent | Default actor & fields | Status | Verification |
+| App | Title & port | Palette & font | Layout & events | Status | Verification |
 | --- | --- | --- | --- | --- | --- |
-| **Billing** (`billing-app`) | `8091` | `Create invoice` (`invoice.created`), `Record payment` (`payment.received`, notable) | `Asha`; Subject, Actor, Amount, Currency | Done | Maven + E2E click-through + outage test + screenshots |
-| **CRM** (`crm-app`) | `8092` | `Add customer` (`customer.added`), `Mark deal won` (`deal.won`, notable) | `Rohan`; Subject, Actor, Amount, Currency | Done | Maven + E2E click-through + outage test + screenshots |
-| **Support** (`support-app`) | `8093` | `Open ticket` (`ticket.opened`), `Close ticket` (`ticket.closed`) | `Neha`; Subject, Actor (Amount/Currency hidden) | Done | Maven + E2E click-through + outage test + screenshots |
+| **Billing** (`billing-app`) | **Billing desk** (`8091`) | Deep green `#0b4a35` header, `#0b6446` button, `#e9efec` page, system sans | Tabs `"Record a payment"` / `"Create an invoice"`, large amount, currency (`INR` default), customer, `"Recent entries"` (`payment.received`, `invoice.created`) | Done | `mvnw verify` + `node --check` + `360px`/`1440px` screenshots |
+| **CRM** (`crm-app`) | **Sales pipeline** (`8092`) | White + violet `#5b2fb0`, `"Avenir Next", "Century Gothic", sans-serif` | Two columns (`"Customers added"`, `"Deals won"`), each with its own add form at top (`customer.added` without amount, `deal.won` with value) | Done | `mvnw verify` + `node --check` + `360px`/`1440px` screenshots |
+| **Support** (`support-app`) | **Help desk** (`8093`) | Warm white `#fffdf9` + rust `#9a4a0c`, `Verdana, "Segoe UI", sans-serif` | `"Open a ticket"` bar, open tickets (newest record is `ticket.opened`) with `"Close ticket"`, then closed tickets; no amount fields (`ticket.opened`, `ticket.closed`) | Done | `mvnw verify` + `node --check` + `360px`/`1440px` screenshots |
 
 ---
 
-## 4. Testing summary
+## 4. Verification summary (`ui-redesign`)
 
-- **Unit tests & coverage (`cd frontend && npm run test:coverage`, Phase 6):** `25/25` test files, `140/140` tests passed; Stmts **`95.29%`**, Branches **`90.07%`**, Funcs **`96.54%`**, Lines **`95.51%`** (threshold `>= 90%` on all 4; excludes only `**/*.test.{ts,tsx}`, `src/test/**`, `**/*.d.ts`).
-- **Playwright browser E2E (`frontend/e2e/`, Phase 7 against isolated `_e2e` DBs, `retries: 0`):** 3 consecutive green runs across all 8 specs (`10` tests each: `39.1s`, `34.6s`, `37.1s`).
-- **Sample apps (`sample-apps/`):** `5/5` modules `BUILD SUCCESS` (`26/26` tests), `node --check app.js` OK, zero unsafe HTML sinks.
-- **Screenshots:** 20 PNGs captured under `frontend/test-results/screenshots/` (`360px` & `1440px`), zero horizontal overflow on all pages; spot-checked 7 (`live-feed-1440`, `sample-billing-1440`, `sample-crm-360`, `sample-support-1440`, `slack-deliveries-1440`, `failed-events-1440`, `failed-events-360`).
-
----
-
-## 5. Status vs `docs/design.md` requirements
-
-| Item from `docs/design.md` | Current state | Status | Reference |
-| --- | --- | --- | --- |
-| Four required screens (Live feed, Rule editor, Emit event, History) | All 4 built, responsive, tested end-to-end | Done | `frontend/src/pages/{LiveFeed,RuleEditor,EmitTestEvent,History}Page.tsx` |
-| Event detail drawer (extra #1) | Built (`GET /api/events/{id}`, role-scoped fields in backend) | Done | `frontend/src/components/EventDetailDrawer.tsx` |
-| Failed events screen with Replay (extra #2) | Built (`/failed`, admin only, nullable `attempts`, inline confirm) | Done | `frontend/src/pages/FailedEventsPage.tsx` |
-| Shareable filter links (extra #3) | Synced in URL query params | Done | `frontend/src/lib/historyFilters.ts` |
-| Slack delivery log screen (extra #4) | Built (`/deliveries`, admin only, status filter & pagination) | Done | `frontend/src/pages/SlackDeliveriesPage.tsx` |
-| Keyboard shortcuts for feed (extra #5) | Built (`j`, `k`, `Enter`, `r`, `/`, `?`, `Escape`) | Done | `frontend/src/hooks/useFeedShortcuts.ts` |
-| Analytics strip (extra #6) | Built (Option B — direct indexed query, no rollup table; benchmarked on `1M+` rows) | Done | `frontend/src/components/AnalyticsStrip.tsx` |
-| Real Slack webhook delivery | Tested with `mock` mode and WireMock only | Partial | `SlackNotificationIntegrationTest.java` |
-| Sample apps in Docker Compose / Jenkins | Shared static UI served by each app JAR; Compose/Dockerfile pending | Partial | `sample-apps/`, `docker-compose.yml` |
+- **Frontend (`frontend/`):** `npm run typecheck && npm run test:coverage && npm run build` passed — `27/27` files, `149/149` tests; **Stmts `95.25%`**, **Branches `90.02%`**, **Funcs `95.51%`**, **Lines `95.45%`** (all `>= 90%`); Vite build green (`329ms` after visual polish fixes).
+- **Backend (`backend/`):** `offsetMinutes` (`-840..840`, default `0`) added to `GET /api/feed/analytics`; `./mvnw -B verify org.pitest:pitest-maven:mutationCoverage` passed (`167/167` tests, JaCoCo **`98.20%` line / `91.54%` branch**, PIT **`85%`** mutation coverage, `243/286` killed).
+- **Sample apps (`sample-apps/`):** `./mvnw -B clean verify` passed (`5/5` modules, `28/28` tests); `node --check` OK; zero `innerHTML` matches.
+- **Screenshots:** All 25 screenshots (`360px` and `1440px`) across every dashboard page, event detail drawer, mobile menu, and all 3 sample apps captured via Playwright with mocked API responses — **`0px` horizontal overflow** everywhere and visually inspected.
+- **Live Playwright E2E (`npm run test:e2e`):** Updated all 8 specs in `frontend/e2e/` for the new labels/layouts, but **NOT run** against `eventripple_e2e` because the user's dev backend was actively running on port `8081` (leaving it untouched).

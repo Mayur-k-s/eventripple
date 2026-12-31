@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock } from "lucide-react";
 import { ApiError, apiClient } from "../api/client";
 import type { NotificationResponse, NotificationStatus } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Button } from "../components/Button";
-import { FeedItemIcon, ICON_SIZE, ICON_STROKE } from "../components/Icon";
 import { Select } from "../components/Input";
 import { SourceBadge } from "../components/SourceBadge";
 import { StatePanel } from "../components/StatePanel";
+import {
+  SESSION_ENDED_MESSAGE,
+  formatDeliveryStatus,
+} from "../lib/labels";
 import styles from "./SlackDeliveriesPage.module.css";
 
 type LoadState = "loading" | "ready" | "error";
@@ -24,34 +26,8 @@ function formatDateTime(iso: string): string {
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
-    second: "2-digit",
     hour12: false,
   });
-}
-
-function StatusBadge({ status }: { status: NotificationStatus }) {
-  if (status === "SENT") {
-    return (
-      <span className={`${styles.statusBadge} ${styles.statusSent}`}>
-        <CheckCircle2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        SENT
-      </span>
-    );
-  }
-  if (status === "FAILED") {
-    return (
-      <span className={`${styles.statusBadge} ${styles.statusFailed}`}>
-        <AlertTriangle size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        FAILED
-      </span>
-    );
-  }
-  return (
-    <span className={`${styles.statusBadge} ${styles.statusPending}`}>
-      <Clock size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-      PENDING
-    </span>
-  );
 }
 
 export function SlackDeliveriesPage() {
@@ -100,7 +76,7 @@ export function SlackDeliveriesPage() {
           return;
         }
         if (err instanceof ApiError && err.status === 401) {
-          signOut("Your session has ended. Paste a new token to continue.");
+          signOut(SESSION_ENDED_MESSAGE);
           return;
         }
         if (err instanceof ApiError && err.status === 403) {
@@ -130,7 +106,7 @@ export function SlackDeliveriesPage() {
             }}
           >
             <option value="">All statuses</option>
-            <option value="PENDING">Pending</option>
+            <option value="PENDING">Waiting</option>
             <option value="SENT">Sent</option>
             <option value="FAILED">Failed</option>
           </Select>
@@ -164,42 +140,60 @@ export function SlackDeliveriesPage() {
         />
       ) : (
         <>
-          <div className={styles.list} aria-label="Slack delivery list">
-            {items.map((item) => (
-              <article key={item.id} className={styles.row}>
-                <div className={styles.rowTop}>
-                  <div className={styles.identity}>
-                    <SourceBadge source={item.eventSource} />
-                    <FeedItemIcon eventType={item.eventType} />
-                    <span className={styles.eventTitle}>
-                      {item.eventSource} event #{item.eventId}
-                    </span>
-                    <span className={styles.eventType}>{item.eventType}</span>
-                  </div>
-                  <StatusBadge status={item.status} />
-                </div>
-
-                <p className={styles.message}>{item.message}</p>
-
-                {item.lastError ? (
-                  <p className={styles.errorText}>Last error: {item.lastError}</p>
-                ) : null}
-
-                <div className={`${styles.metaRow} tabular`}>
-                  <span>Attempts: {item.attempts}</span>
-                  {item.sentAt ? (
-                    <span>Sent: {formatDateTime(item.sentAt)}</span>
-                  ) : (
-                    <span>Next attempt: {formatDateTime(item.nextAttemptAt)}</span>
-                  )}
-                </div>
-              </article>
-            ))}
-          </div>
+          <table className={styles.table} aria-label="Slack delivery list">
+            <thead>
+              <tr>
+                <th>Message</th>
+                <th>App</th>
+                <th>Status</th>
+                <th className={styles.numCol}>Attempts</th>
+                <th>Sent or next try</th>
+                <th>Error</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => {
+                const whenText = item.sentAt
+                  ? `Sent ${formatDateTime(item.sentAt)}`
+                  : `Next try ${formatDateTime(item.nextAttemptAt)}`;
+                return (
+                  <tr key={item.id}>
+                    <td data-label="Message" className={styles.messageCell}>
+                      {item.message}
+                    </td>
+                    <td data-label="App">
+                      <SourceBadge source={item.eventSource} />
+                    </td>
+                    <td
+                      data-label="Status"
+                      className={
+                        item.status === "FAILED"
+                          ? styles.statusFailed
+                          : item.status === "SENT"
+                            ? styles.statusSent
+                            : styles.statusWaiting
+                      }
+                    >
+                      {formatDeliveryStatus(item.status)}
+                    </td>
+                    <td data-label="Attempts" className={`${styles.numCol} table-num`}>
+                      {item.attempts}
+                    </td>
+                    <td data-label="Sent or next try" className={styles.timeCell}>
+                      {whenText}
+                    </td>
+                    <td data-label="Error" className={styles.errorCell}>
+                      {item.lastError ?? "—"}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
 
           {totalPages > 1 ? (
             <nav className={styles.pagination} aria-label="Slack deliveries pagination">
-              <span className={`${styles.pageInfo} tabular`}>
+              <span className={styles.pageInfo}>
                 Page {page + 1} of {totalPages} ({totalElements} total)
               </span>
               <div className={styles.pageButtons}>

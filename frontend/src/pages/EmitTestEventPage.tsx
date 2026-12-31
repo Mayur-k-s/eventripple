@@ -4,7 +4,13 @@ import { ApiError, NetworkError, apiClient } from "../api/client";
 import type { EventAcceptedResponse, EventRequest } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Button } from "../components/Button";
-import { Input, Textarea } from "../components/Input";
+import { Input, Select, Textarea } from "../components/Input";
+import {
+  SESSION_ENDED_MESSAGE,
+  formatAppName,
+  formatEventStatus,
+  formatEventType,
+} from "../lib/labels";
 import styles from "./EmitTestEventPage.module.css";
 
 interface EventFormState {
@@ -15,7 +21,10 @@ interface EventFormState {
   actor: string;
   actorId: string;
   subject: string;
+  amount: string;
+  currency: string;
   dataJson: string;
+  useRawJson: boolean;
 }
 
 const KNOWN_FIELDS = new Set([
@@ -28,6 +37,16 @@ const KNOWN_FIELDS = new Set([
   "subject",
   "data",
 ]);
+
+const APP_OPTIONS = [
+  { value: "billing", events: ["payment.received", "invoice.created"] },
+  { value: "crm", events: ["deal.won", "customer.added"] },
+  { value: "support", events: ["ticket.opened", "ticket.closed"] },
+  { value: "mail", events: ["mail.sent", "mail.bounced"] },
+  { value: "hr", events: ["leave.requested", "leave.approved"] },
+];
+
+const AMOUNT_TYPES = new Set(["payment.received", "invoice.created", "deal.won"]);
 
 function makeTestEventId(): string {
   const random =
@@ -46,7 +65,10 @@ function createInitialForm(): EventFormState {
     actor: "Asha",
     actorId: "u-1",
     subject: "Acme",
+    amount: "12000",
+    currency: "INR",
     dataJson: '{\n  "amount": 12000,\n  "currency": "INR",\n  "customer": "Acme"\n}',
+    useRawJson: false,
   };
 }
 
@@ -94,8 +116,6 @@ export function EmitTestEventPage() {
   const [lastSentPayload, setLastSentPayload] = useState<EventRequest | null>(null);
   const [lastSentSnapshot, setLastSentSnapshot] = useState<string | null>(null);
   const [sendCount, setSendCount] = useState(0);
-
-  // Kept after a network error so retrying reuses the exact same id and occurredAt.
   const [pendingRetryPayload, setPendingRetryPayload] = useState<EventRequest | null>(null);
 
   const hasEditsSinceSend = useMemo(
@@ -103,21 +123,40 @@ export function EmitTestEventPage() {
     [form, lastSentSnapshot],
   );
 
+  const currentAppOption =
+    APP_OPTIONS.find((opt) => opt.value === form.source) ?? APP_OPTIONS[0];
+  const needsAmount = AMOUNT_TYPES.has(form.type);
+
   function buildPayloadFromForm(): EventRequest | null {
     let data: Record<string, unknown> | undefined;
-    const rawJson = form.dataJson.trim();
-    if (rawJson) {
-      try {
-        const parsed: unknown = JSON.parse(rawJson);
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          setFieldErrors({ data: "must be a JSON object" });
+
+    if (form.useRawJson) {
+      const rawJson = form.dataJson.trim();
+      if (rawJson) {
+        try {
+          const parsed: unknown = JSON.parse(rawJson);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            setFieldErrors({ data: "must be a JSON object" });
+            return null;
+          }
+          data = parsed as Record<string, unknown>;
+        } catch {
+          setFieldErrors({ data: "must be valid JSON" });
           return null;
         }
-        data = parsed as Record<string, unknown>;
-      } catch {
-        setFieldErrors({ data: "must be valid JSON" });
+      }
+    } else if (needsAmount) {
+      const rawAmount = form.amount.trim();
+      const numeric = Number(rawAmount);
+      if (!rawAmount || !Number.isFinite(numeric) || numeric < 0) {
+        setFieldErrors({ data: "Enter a valid amount." });
         return null;
       }
+      data = {
+        amount: numeric,
+        currency: form.currency.trim().toUpperCase() || "INR",
+        customer: form.subject.trim() || undefined,
+      };
     }
 
     const payload: EventRequest = {
@@ -159,7 +198,7 @@ export function EmitTestEventPage() {
       setSendCount((prev) => (isResend ? prev + 1 : 1));
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 401) {
-        signOut("Your session has ended. Paste a new token to continue.");
+        signOut(SESSION_ENDED_MESSAGE);
         return;
       }
       if (err instanceof ApiError && err.status === 403) {
@@ -217,7 +256,6 @@ export function EmitTestEventPage() {
     if (sending || !lastSentPayload || !lastResult || !lastSentSnapshot) {
       return;
     }
-    // Always resend the exact original payload (keeping id omitted if blank so the server hash matches).
     void executeSend(lastSentPayload, lastSentSnapshot, true);
   }
 
@@ -236,6 +274,17 @@ export function EmitTestEventPage() {
     setSendCount(0);
   }
 
+  function handleAppChange(nextSource: string) {
+    const nextOption = APP_OPTIONS.find((opt) => opt.value === nextSource);
+    const nextType = nextOption ? nextOption.events[0] : form.type;
+    setForm((prev) => ({
+      ...prev,
+      source: nextSource,
+      type: nextType,
+    }));
+    setFieldErrors((prev) => ({ ...prev, source: "", type: "" }));
+  }
+
   function updateField<K extends keyof EventFormState>(key: K, value: EventFormState[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
     if (key === "dataJson" && fieldErrors.data) {
@@ -245,32 +294,32 @@ export function EmitTestEventPage() {
     }
   }
 
-  const sendButtonLabel = pendingRetryPayload ? "Retry send" : "Send event";
+  const sendButtonLabel = pendingRetryPayload ? "Retry send" : "Send test event";
 
   return (
     <section className={styles.page} aria-labelledby="emit-heading">
       <header className={styles.header}>
-        <h1 id="emit-heading">Emit test event</h1>
+        <h1 id="emit-heading">Send a test</h1>
       </header>
 
       {lastResult ? (
         <div className={styles.resultPanel} role="status">
           <span className={styles.resultTitle}>
-            {sendCount >= 2 ? "Event sent again" : "Event accepted"}
+            {sendCount >= 2 ? "Event sent again" : "Test event accepted"}
           </span>
 
           <div className={styles.resultDetails}>
-            <span className="tabular">
+            <span>
               <strong>Event ID:</strong> {lastResult.eventId}
             </span>
             <span>
-              <strong>Status:</strong> {lastResult.status}
+              <strong>Status:</strong> {formatEventStatus(lastResult.status)} ({lastResult.status})
             </span>
           </div>
 
           {lastSentPayload ? (
-            <p className={`${styles.resultMeta} tabular`}>
-              ID sent: {lastSentPayload.id ?? "derived by server"} | Time:{" "}
+            <p className={styles.resultMeta}>
+              ID sent: {lastSentPayload.id ?? "derived by server"} · Time:{" "}
               {lastSentPayload.occurredAt}
             </p>
           ) : null}
@@ -308,81 +357,145 @@ export function EmitTestEventPage() {
 
       {generalError ? (
         <div className={styles.errorBanner} role="alert">
-          <strong>Error:</strong> {generalError}
+          {generalError}
         </div>
       ) : null}
 
-      <form className={styles.card} onSubmit={handleSubmit} noValidate>
+      <form className={styles.form} onSubmit={handleSubmit} noValidate>
         <div className={styles.grid}>
-          <Input
-            id="emit-id"
-            label="Event ID"
-            hint="Optional. Leave blank to let the server derive one."
-            value={form.id}
-            error={fieldErrors.id || undefined}
-            disabled={sending}
-            onChange={(event) => updateField("id", event.target.value)}
-          />
-          <Input
+          <Select
             id="emit-source"
-            label="Source"
+            label="App"
             value={form.source}
             error={fieldErrors.source || undefined}
             disabled={sending}
-            onChange={(event) => updateField("source", event.target.value)}
-          />
-          <Input
+            onChange={(event) => handleAppChange(event.target.value)}
+          >
+            {APP_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {formatAppName(opt.value)}
+              </option>
+            ))}
+          </Select>
+
+          <Select
             id="emit-type"
-            label="Type"
+            label="Event"
             value={form.type}
             error={fieldErrors.type || undefined}
             disabled={sending}
             onChange={(event) => updateField("type", event.target.value)}
-          />
-          <Input
-            id="emit-occurred-at"
-            label="Occurred at (ISO-8601)"
-            hint="Leave blank to use the current time when sending."
-            placeholder="2026-12-28T10:00:00Z"
-            value={form.occurredAt}
-            error={fieldErrors.occurredAt || undefined}
-            disabled={sending}
-            onChange={(event) => updateField("occurredAt", event.target.value)}
-          />
-          <Input
-            id="emit-actor"
-            label="Actor"
-            value={form.actor}
-            error={fieldErrors.actor || undefined}
-            disabled={sending}
-            onChange={(event) => updateField("actor", event.target.value)}
-          />
-          <Input
-            id="emit-actor-id"
-            label="Actor ID"
-            value={form.actorId}
-            error={fieldErrors.actorId || undefined}
-            disabled={sending}
-            onChange={(event) => updateField("actorId", event.target.value)}
-          />
+          >
+            {currentAppOption.events.map((evtType) => (
+              <option key={evtType} value={evtType}>
+                {formatEventType(evtType)}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <div className={styles.grid}>
           <Input
             id="emit-subject"
-            label="Subject"
+            label={form.source === "support" ? "Ticket ID" : "Subject"}
             value={form.subject}
             error={fieldErrors.subject || undefined}
             disabled={sending}
             onChange={(event) => updateField("subject", event.target.value)}
           />
+          <Input
+            id="emit-actor"
+            label="Person"
+            value={form.actor}
+            error={fieldErrors.actor || undefined}
+            disabled={sending}
+            onChange={(event) => updateField("actor", event.target.value)}
+          />
         </div>
 
-        <Textarea
-          id="emit-data"
-          label="Data (JSON)"
-          value={form.dataJson}
-          error={fieldErrors.data || undefined}
-          disabled={sending}
-          onChange={(event) => updateField("dataJson", event.target.value)}
-        />
+        {needsAmount && !form.useRawJson ? (
+          <div className={styles.grid}>
+            <Input
+              id="emit-amount"
+              label="Amount"
+              inputMode="decimal"
+              value={form.amount}
+              error={fieldErrors.data || undefined}
+              disabled={sending}
+              onChange={(event) => {
+                updateField("amount", event.target.value);
+                if (fieldErrors.data) {
+                  setFieldErrors((prev) => ({ ...prev, data: "" }));
+                }
+              }}
+            />
+            <Input
+              id="emit-currency"
+              label="Currency"
+              maxLength={8}
+              value={form.currency}
+              disabled={sending}
+              onChange={(event) => updateField("currency", event.target.value)}
+            />
+          </div>
+        ) : null}
+
+        <details className={styles.disclosure}>
+          <summary className={styles.disclosureSummary}>Advanced</summary>
+          <div className={styles.advancedContent}>
+            <div className={styles.grid}>
+              <Input
+                id="emit-id"
+                label="Event ID"
+                hint="Optional. Leave blank to let the server derive one."
+                value={form.id}
+                error={fieldErrors.id || undefined}
+                disabled={sending}
+                onChange={(event) => updateField("id", event.target.value)}
+              />
+              <Input
+                id="emit-actor-id"
+                label="Actor ID"
+                value={form.actorId}
+                error={fieldErrors.actorId || undefined}
+                disabled={sending}
+                onChange={(event) => updateField("actorId", event.target.value)}
+              />
+              <Input
+                id="emit-occurred-at"
+                label="Occurred at (ISO-8601)"
+                hint="Leave blank to use the current time when sending."
+                placeholder="2026-12-28T10:00:00Z"
+                value={form.occurredAt}
+                error={fieldErrors.occurredAt || undefined}
+                disabled={sending}
+                onChange={(event) => updateField("occurredAt", event.target.value)}
+              />
+            </div>
+
+            <label className={styles.checkboxRow} htmlFor="emit-use-raw">
+              <input
+                id="emit-use-raw"
+                type="checkbox"
+                checked={form.useRawJson}
+                disabled={sending}
+                onChange={(event) => updateField("useRawJson", event.target.checked)}
+              />
+              <span>Edit raw JSON data</span>
+            </label>
+
+            {form.useRawJson ? (
+              <Textarea
+                id="emit-data"
+                label="Data (JSON)"
+                value={form.dataJson}
+                error={fieldErrors.data || undefined}
+                disabled={sending}
+                onChange={(event) => updateField("dataJson", event.target.value)}
+              />
+            ) : null}
+          </div>
+        </details>
 
         <div className={styles.actions}>
           <Button

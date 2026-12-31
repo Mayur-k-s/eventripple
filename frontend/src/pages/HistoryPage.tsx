@@ -22,6 +22,11 @@ import {
   toApiFeedParams,
   type HistoryFilterState,
 } from "../lib/historyFilters";
+import {
+  SESSION_ENDED_MESSAGE,
+  formatAppName,
+  formatEventType,
+} from "../lib/labels";
 import styles from "./HistoryPage.module.css";
 
 type LoadState = "loading" | "ready" | "error";
@@ -58,7 +63,6 @@ export function HistoryPage() {
   const todayKey = useMemo(() => getLocalDateKey(new Date()), []);
   const dayGroups = useMemo(() => groupItemsByLocalDay(items, todayKey), [items, todayKey]);
 
-  // Load filter facets independently so a facet error never blocks feed results.
   useEffect(() => {
     if (!token) {
       return;
@@ -78,7 +82,7 @@ export function HistoryPage() {
           return;
         }
         if (err instanceof ApiError && err.status === 401) {
-          signOut("Your session has ended. Paste a new token to continue.");
+          signOut(SESSION_ENDED_MESSAGE);
           return;
         }
         setFacetsFailed(true);
@@ -87,7 +91,6 @@ export function HistoryPage() {
     return () => controller.abort();
   }, [token, signOut]);
 
-  // Fetch filtered history page whenever URL filters change.
   useEffect(() => {
     if (!token) {
       return;
@@ -100,6 +103,7 @@ export function HistoryPage() {
     setLoadingOlder(false);
     setItems([]);
     setNextCursor(null);
+    setActiveIndex(null);
     seenIdsRef.current = new Set();
 
     if (rangeInvalid) {
@@ -131,7 +135,7 @@ export function HistoryPage() {
           return;
         }
         if (err instanceof ApiError && err.status === 401) {
-          signOut("Your session has ended. Paste a new token to continue.");
+          signOut(SESSION_ENDED_MESSAGE);
           return;
         }
         setLoadError("Can't load events right now.");
@@ -180,10 +184,10 @@ export function HistoryPage() {
         return;
       }
       if (err instanceof ApiError && err.status === 401) {
-        signOut("Your session has ended. Paste a new token to continue.");
+        signOut(SESSION_ENDED_MESSAGE);
         return;
       }
-      setOlderError("Couldn't load older events. Try again.");
+      setOlderError("Couldn't load earlier events. Try again.");
     } finally {
       if (requestIdRef.current === thisRequestId) {
         setLoadingOlder(false);
@@ -251,185 +255,187 @@ export function HistoryPage() {
     <section className={styles.page} aria-labelledby="history-heading">
       <header className={styles.header}>
         <h1 id="history-heading">History</h1>
-        <Button
-          variant="secondary"
-          className={styles.mobileToggle}
-          aria-expanded={mobilePanelOpen}
-          aria-controls="history-filters-panel"
-          onClick={() => setMobilePanelOpen((open) => !open)}
-        >
-          {filtersButtonLabel}
-        </Button>
-      </header>
-
-      <div className={styles.layout}>
-        <div className={styles.results}>
-          {rangeInvalid ? (
-            <div className={styles.rangeError} role="alert">
-              <strong>Error:</strong> Start date must be on or before end date.
-            </div>
-          ) : loadState === "loading" ? (
-            <StatePanel kind="loading" />
-          ) : loadState === "error" ? (
-            <StatePanel
-              kind="error"
-              message={loadError ?? "Can't load events right now."}
-              actionLabel="Retry"
-              onAction={() => setReloadNonce((n) => n + 1)}
-            />
-          ) : items.length === 0 ? (
-            activeCount > 0 ? (
-              <StatePanel
-                kind="empty"
-                message="No events match these filters."
-                actionLabel="Clear filters"
-                onAction={handleClearFilters}
-              />
-            ) : (
-              <StatePanel kind="empty" message="No events yet." />
-            )
-          ) : (
-            <>
-              <div className={styles.list} aria-label="History events">
-                <div className={styles.columnHead} aria-hidden="true">
-                  <span>Time</span>
-                  <span>Event</span>
-                  <span className={styles.columnSource}>Source</span>
-                </div>
-                {dayGroups.map((group) => (
-                  <section
-                    key={group.dateKey}
-                    className={styles.dayGroup}
-                    aria-labelledby={`history-day-${group.dateKey}`}
-                  >
-                    <h2 id={`history-day-${group.dateKey}`} className={styles.dayHeading}>
-                      {group.heading}
-                    </h2>
-                    {group.items.map((item) => (
-                      <FeedRow
-                        key={item.id}
-                        item={item}
-                        isActive={item.id === activeItemId}
-                        onSelect={setSelectedItem}
-                      />
-                    ))}
-                  </section>
-                ))}
-              </div>
-
-              {olderError ? (
-                <div className={styles.loadOlderError} role="alert">
-                  <strong>Error:</strong> {olderError}
-                </div>
-              ) : null}
-
-              {nextCursor ? (
-                <div className={styles.footerActions}>
-                  <Button
-                    variant="secondary"
-                    onClick={() => void handleLoadOlder()}
-                    loading={loadingOlder}
-                    loadingLabel="Loading..."
-                  >
-                    Load older
-                  </Button>
-                </div>
-              ) : null}
-            </>
-          )}
-        </div>
-
-        <aside
-          id="history-filters-panel"
-          className={[styles.filterPanel, mobilePanelOpen ? styles.filterPanelOpen : ""]
-            .filter(Boolean)
-            .join(" ")}
-          aria-label="Filters"
-        >
-          <span className={styles.filterHeading}>Filters</span>
-
-          {facetsFailed ? (
-            <div className={styles.filterNotice} role="status">
-              Filter options couldn't load. You can still filter by date.
-            </div>
-          ) : null}
-
-          <div className={styles.filterFields}>
-            <Select
-              id="history-filter-person"
-              label="Person"
-              value={selectedPersonValue}
-              onChange={(event) => {
-                const decoded = decodePersonOption(event.target.value);
-                updateFilters(decoded);
-              }}
-            >
-              <option value="">All people</option>
-              {actorOptions.map((actor) => {
-                const optionValue = encodePersonOption(actor);
-                const text = actor.label?.trim() ? actor.label : actor.value;
-                return (
-                  <option key={optionValue} value={optionValue}>
-                    {text}
-                  </option>
-                );
-              })}
-            </Select>
-
-            <Select
-              id="history-filter-source"
-              label="Source"
-              value={filters.source}
-              onChange={(event) => updateFilters({ source: event.target.value })}
-            >
-              <option value="">All sources</option>
-              {sourceOptions.map((source) => (
-                <option key={source} value={source}>
-                  {source}
-                </option>
-              ))}
-            </Select>
-
-            <Select
-              id="history-filter-type"
-              label="Type"
-              value={filters.type}
-              onChange={(event) => updateFilters({ type: event.target.value })}
-            >
-              <option value="">All types</option>
-              {typeOptions.map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
-            </Select>
-
-            <Input
-              id="history-filter-from"
-              type="date"
-              label="From"
-              value={filters.from}
-              onChange={(event) => updateFilters({ from: event.target.value })}
-            />
-
-            <Input
-              id="history-filter-to"
-              type="date"
-              label="To"
-              value={filters.to}
-              onChange={(event) => updateFilters({ to: event.target.value })}
-            />
-          </div>
-
+        <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={styles.textLinkButton}
+            onClick={() => setHelpOpen(true)}
+          >
+            Shortcuts (?)
+          </button>
           <Button
             variant="secondary"
-            className={styles.clearButton}
-            onClick={handleClearFilters}
-            disabled={activeCount === 0}
+            className={styles.mobileToggle}
+            aria-expanded={mobilePanelOpen}
+            aria-controls="history-filters-panel"
+            onClick={() => setMobilePanelOpen((open) => !open)}
           >
-            Clear filters
+            {filtersButtonLabel}
           </Button>
-        </aside>
+        </div>
+      </header>
+
+      <div
+        id="history-filters-panel"
+        className={[styles.filterBar, mobilePanelOpen ? styles.filterBarOpen : ""]
+          .filter(Boolean)
+          .join(" ")}
+        role="region"
+        aria-label="Filters"
+      >
+        {facetsFailed ? (
+          <div className={styles.filterNotice} role="status">
+            Filter options couldn&apos;t load. You can still filter by date.
+          </div>
+        ) : null}
+
+        <div className={styles.filterRow}>
+          <Select
+            id="history-filter-person"
+            label="Person"
+            value={selectedPersonValue}
+            onChange={(event) => {
+              const decoded = decodePersonOption(event.target.value);
+              updateFilters(decoded);
+            }}
+          >
+            <option value="">All people</option>
+            {actorOptions.map((actor) => {
+              const optionValue = encodePersonOption(actor);
+              const text = actor.label?.trim() ? actor.label : actor.value;
+              return (
+                <option key={optionValue} value={optionValue}>
+                  {text}
+                </option>
+              );
+            })}
+          </Select>
+
+          <Select
+            id="history-filter-source"
+            label="App"
+            value={filters.source}
+            onChange={(event) => updateFilters({ source: event.target.value })}
+          >
+            <option value="">All apps</option>
+            {sourceOptions.map((source) => (
+              <option key={source} value={source}>
+                {formatAppName(source)}
+              </option>
+            ))}
+          </Select>
+
+          <Select
+            id="history-filter-type"
+            label="Event"
+            value={filters.type}
+            onChange={(event) => updateFilters({ type: event.target.value })}
+          >
+            <option value="">All events</option>
+            {typeOptions.map((type) => (
+              <option key={type} value={type}>
+                {formatEventType(type)}
+              </option>
+            ))}
+          </Select>
+
+          <Input
+            id="history-filter-from"
+            type="date"
+            label="From"
+            value={filters.from}
+            onChange={(event) => updateFilters({ from: event.target.value })}
+          />
+
+          <Input
+            id="history-filter-to"
+            type="date"
+            label="To"
+            value={filters.to}
+            onChange={(event) => updateFilters({ to: event.target.value })}
+          />
+
+          <div className={styles.clearSlot}>
+            <Button
+              variant="secondary"
+              onClick={handleClearFilters}
+              disabled={activeCount === 0}
+            >
+              Clear filters
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <div className={styles.results}>
+        {rangeInvalid ? (
+          <div className={styles.rangeError} role="alert">
+            Start date must be on or before end date.
+          </div>
+        ) : loadState === "loading" ? (
+          <StatePanel kind="loading" />
+        ) : loadState === "error" ? (
+          <StatePanel
+            kind="error"
+            message={loadError ?? "Can't load events right now."}
+            actionLabel="Retry"
+            onAction={() => setReloadNonce((n) => n + 1)}
+          />
+        ) : items.length === 0 ? (
+          activeCount > 0 ? (
+            <StatePanel
+              kind="empty"
+              message="No events match these filters."
+              actionLabel="Clear filters"
+              onAction={handleClearFilters}
+            />
+          ) : (
+            <StatePanel kind="empty" message="No events yet." />
+          )
+        ) : (
+          <>
+            <div className={styles.list} aria-label="History events">
+              {dayGroups.map((group) => (
+                <section
+                  key={group.dateKey}
+                  className={styles.dayGroup}
+                  aria-labelledby={`history-day-${group.dateKey}`}
+                >
+                  <h2 id={`history-day-${group.dateKey}`} className={styles.dayHeading}>
+                    {group.heading}
+                  </h2>
+                  {group.items.map((item) => (
+                    <FeedRow
+                      key={item.id}
+                      item={item}
+                      isActive={item.id === activeItemId}
+                      onSelect={setSelectedItem}
+                    />
+                  ))}
+                </section>
+              ))}
+            </div>
+
+            {olderError ? (
+              <div className={styles.loadOlderError} role="alert">
+                {olderError}
+              </div>
+            ) : null}
+
+            {nextCursor ? (
+              <div className={styles.footerActions}>
+                <Button
+                  variant="secondary"
+                  onClick={() => void handleLoadOlder()}
+                  loading={loadingOlder}
+                  loadingLabel="Loading..."
+                >
+                  Load earlier events
+                </Button>
+              </div>
+            ) : null}
+          </>
+        )}
       </div>
 
       {selectedItem ? (
