@@ -66,16 +66,15 @@ test("slack deliveries: member denied; admin sees notable delivery and filters b
   await page.getByRole("button", { name: "Sign out" }).click();
   await signInAsAdminUi(page, "Slack deliveries", false);
 
-  const row = page.locator("article", { hasText: `Slack check for ${subject}` });
+  const row = page.locator("tbody tr", { hasText: `Slack check for ${subject}` });
   await expect(row).toBeVisible();
-  await expect(row).toContainText("SENT");
+  await expect(row).toContainText("Sent");
   await expect(row).toContainText(source);
-  await expect(row).toContainText("Attempts:");
 
   // Filter by SENT keeps it; filter by FAILED excludes it.
   await page.locator("#deliveries-status-filter").selectOption("SENT");
   await expect(row).toBeVisible();
 
   await page.locator("#deliveries-status-filter").selectOption("FAILED");
-  await expect(page.locator("article", { hasText: `Slack check for ${subject}` })).toHaveCount(0);
+  await expect(page.locator("tbody tr", { hasText: `Slack check for ${subject}` })).toHaveCount(0);
 });

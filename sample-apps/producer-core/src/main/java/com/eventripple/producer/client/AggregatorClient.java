@@ -3,6 +3,8 @@ package com.eventripple.producer.client;
 import com.eventripple.producer.common.ApiError;
 import com.eventripple.producer.common.FieldErrorDetail;
 import com.eventripple.producer.config.ProducerProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -23,6 +25,8 @@ import java.util.stream.Collectors;
 @Component
 @EnableConfigurationProperties(ProducerProperties.class)
 public class AggregatorClient {
+
+    private static final Logger log = LoggerFactory.getLogger(AggregatorClient.class);
 
     private final RestClient restClient;
     private final String aggregatorUrl;
@@ -82,6 +86,7 @@ public class AggregatorClient {
             return new Retryable(status, "Unexpected HTTP " + status + " from aggregator", null);
         } catch (Exception ex) {
             String cause = ex.getCause() != null ? ex.getCause().getClass().getSimpleName() : ex.getClass().getSimpleName();
+            log.warn("Failed to deliver event to aggregator (cause={})", cause);
             return new Retryable(0, "Network error (" + cause + ")", null);
         }
     }

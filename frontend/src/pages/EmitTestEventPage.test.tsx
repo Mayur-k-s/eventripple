@@ -26,16 +26,16 @@ describe("EmitTestEventPage", () => {
     const user = userEvent.setup();
     renderWithDataRouter("/emit");
 
-    expect(screen.getByLabelText("Source")).toHaveValue("billing");
-    expect(screen.getByLabelText("Type")).toHaveValue("payment.received");
-    expect(screen.getByLabelText("Actor")).toHaveValue("Asha");
+    expect(screen.getByLabelText("App")).toHaveValue("billing");
+    expect(screen.getByLabelText("Event")).toHaveValue("payment.received");
+    expect(screen.getByLabelText("Person")).toHaveValue("Asha");
 
-    await user.click(screen.getByRole("button", { name: "Send event" }));
+    await user.click(screen.getByRole("button", { name: "Send test event" }));
 
-    const heading = await screen.findByText("Event accepted");
+    const heading = await screen.findByText("Test event accepted");
     const resultPanel = heading.closest("[role='status']") as HTMLElement;
     expect(within(resultPanel).getByText("42")).toBeInTheDocument();
-    expect(within(resultPanel).getByText("RECEIVED")).toBeInTheDocument();
+    expect(within(resultPanel).getByText(/Waiting to process \(RECEIVED\)/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open Live feed" })).toHaveAttribute("href", "/live");
 
     const sentPayload = sendSpy.mock.calls[0][1];
@@ -56,10 +56,11 @@ describe("EmitTestEventPage", () => {
     const user = userEvent.setup();
     renderWithDataRouter("/emit");
 
+    await user.click(screen.getByText("Advanced"));
     fireEvent.change(screen.getByLabelText("Event ID"), { target: { value: "" } });
-    await user.click(screen.getByRole("button", { name: "Send event" }));
+    await user.click(screen.getByRole("button", { name: "Send test event" }));
 
-    await screen.findByText("Event accepted");
+    await screen.findByText("Test event accepted");
     expect(screen.getByText(/ID sent: derived by server/)).toBeInTheDocument();
     expect("id" in sendSpy.mock.calls[0][1]).toBe(false);
 
@@ -82,14 +83,14 @@ describe("EmitTestEventPage", () => {
     const user = userEvent.setup();
     renderWithDataRouter("/emit");
 
+    await user.click(screen.getByText("Advanced"));
     const originalId = (screen.getByLabelText("Event ID") as HTMLInputElement).value;
-    await user.click(screen.getByRole("button", { name: "Send event" }));
-    await screen.findByText("Event accepted");
+    await user.click(screen.getByRole("button", { name: "Send test event" }));
+    await screen.findByText("Test event accepted");
 
-    const sendBtn = screen.getByRole("button", { name: "Send event" });
+    const sendBtn = screen.getByRole("button", { name: "Send test event" });
     expect(sendBtn).toBeDisabled();
 
-    // Edit form after sending
     fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "Edited Corp" } });
     expect(sendBtn).toBeDisabled();
     expect(
@@ -98,14 +99,12 @@ describe("EmitTestEventPage", () => {
       ),
     ).toBeInTheDocument();
 
-    // Send again sends the PREVIOUS payload, not the edited one
     await user.click(screen.getByRole("button", { name: "Send again" }));
     expect(sendSpy.mock.calls[1][1].subject).toBe("Acme");
     expect(sendSpy.mock.calls[1][1].id).toBe(originalId);
 
-    // New event generates a new id and re-enables Send
     await user.click(screen.getByRole("button", { name: "New event" }));
-    expect(screen.getByRole("button", { name: "Send event" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Send test event" })).toBeEnabled();
     expect((screen.getByLabelText("Event ID") as HTMLInputElement).value).not.toBe(originalId);
   });
 
@@ -119,13 +118,13 @@ describe("EmitTestEventPage", () => {
     const user = userEvent.setup();
     renderWithDataRouter("/emit");
 
-    await user.click(screen.getByRole("button", { name: "Send event" }));
+    await user.click(screen.getByRole("button", { name: "Send test event" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Retrying sends the same event ID and time.",
     );
 
     await user.click(screen.getByRole("button", { name: "Retry send" }));
-    expect(await screen.findByText("Event accepted")).toBeInTheDocument();
+    expect(await screen.findByText("Test event accepted")).toBeInTheDocument();
     expect(sendSpy.mock.calls[1][1].id).toBe(sendSpy.mock.calls[0][1].id);
     expect(sendSpy.mock.calls[1][1].occurredAt).toBe(sendSpy.mock.calls[0][1].occurredAt);
   });
@@ -147,18 +146,18 @@ describe("EmitTestEventPage", () => {
     const user = userEvent.setup();
     renderWithDataRouter("/emit");
 
-    await user.click(screen.getByRole("button", { name: "Send event" }));
+    await user.click(screen.getByRole("button", { name: "Send test event" }));
     expect(await screen.findByText("Error: must be lowercase dotted")).toBeInTheDocument();
     expect(screen.getByText("Error: must be a JSON object")).toBeInTheDocument();
     expect(screen.getByText(/unknownRule: payload rejected/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Send event" }));
+    await user.click(screen.getByRole("button", { name: "Send test event" }));
     expect(
       await screen.findByText(/occurredAt must not be more than 5 minutes in the future/),
     ).toBeInTheDocument();
   });
 
-  it("validates JSON locally and handles 413, 403, and 401", async () => {
+  it("validates raw JSON locally and handles 413, 403, and 401", async () => {
     seedToken(["ADMIN"]);
     const sendSpy = vi
       .spyOn(apiClient, "sendTestEvent")
@@ -169,51 +168,81 @@ describe("EmitTestEventPage", () => {
     const user = userEvent.setup();
     renderWithDataRouter("/emit");
 
+    await user.click(screen.getByText("Advanced"));
+    await user.click(screen.getByLabelText("Edit raw JSON data"));
     fireEvent.change(screen.getByLabelText("Data (JSON)"), { target: { value: "[1,2]" } });
-    await user.click(screen.getByRole("button", { name: "Send event" }));
+    await user.click(screen.getByRole("button", { name: "Send test event" }));
     expect(screen.getByText("Error: must be a JSON object")).toBeInTheDocument();
     expect(sendSpy).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByLabelText("Data (JSON)"), { target: { value: '{"ok":true}' } });
-    await user.click(screen.getByRole("button", { name: "Send event" }));
+    await user.click(screen.getByRole("button", { name: "Send test event" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Event body is too large (maximum 64 KB).",
     );
 
-    await user.click(screen.getByRole("button", { name: "Send event" }));
+    await user.click(screen.getByRole("button", { name: "Send test event" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Only admins can send test events.");
 
-    await user.click(screen.getByRole("button", { name: "Send event" }));
+    await user.click(screen.getByRole("button", { name: "Send test event" }));
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Your session has ended. Sign in again.");
   });
 
-  it("resets form on New event, handles invalid JSON syntax, and accepts blank optional fields", async () => {
+  it("switches App/Event fields, handles invalid JSON syntax, and accepts blank optional fields", async () => {
     seedToken(["ADMIN"]);
     const sendSpy = vi.spyOn(apiClient, "sendTestEvent").mockResolvedValue({ eventId: 99, status: "RECEIVED" });
     const user = userEvent.setup();
     renderWithDataRouter("/emit");
 
+    await user.click(screen.getByText("Advanced"));
+    await user.click(screen.getByLabelText("Edit raw JSON data"));
     fireEvent.change(screen.getByLabelText("Data (JSON)"), { target: { value: "{broken" } });
-    await user.click(screen.getByRole("button", { name: "Send event" }));
+    await user.click(screen.getByRole("button", { name: "Send test event" }));
     expect(await screen.findByText(/must be valid JSON/i)).toBeInTheDocument();
     expect(sendSpy).not.toHaveBeenCalled();
 
-    fireEvent.change(screen.getByLabelText("Source"), { target: { value: "crm" } });
-    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "deal.won" } });
-    fireEvent.change(screen.getByLabelText("Actor"), { target: { value: "" } });
+    await user.selectOptions(screen.getByLabelText("App"), "support");
+    expect(screen.getByLabelText("Event")).toHaveValue("ticket.opened");
+    expect(screen.getByLabelText("Ticket ID")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Actor ID"), { target: { value: "" } });
-    fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Ticket ID"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Occurred at (ISO-8601)"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Data (JSON)"), { target: { value: "" } });
-    await user.click(screen.getByRole("button", { name: "Send event" }));
-    expect(await screen.findByText("Event accepted")).toBeInTheDocument();
-    expect(sendSpy.mock.calls[0][1].source).toBe("crm");
-    expect(sendSpy.mock.calls[0][1].type).toBe("deal.won");
+    await user.click(screen.getByRole("button", { name: "Send test event" }));
+    expect(await screen.findByText("Test event accepted")).toBeInTheDocument();
+    expect(sendSpy.mock.calls[0][1].source).toBe("support");
+    expect(sendSpy.mock.calls[0][1].type).toBe("ticket.opened");
     expect(sendSpy.mock.calls[0][1].actor).toBeUndefined();
     expect(sendSpy.mock.calls[0][1].data).toBeUndefined();
 
     await user.click(screen.getByRole("button", { name: "New event" }));
-    expect(screen.getByRole("button", { name: "Send event" })).toBeEnabled();
-    expect(screen.queryByText("Event accepted")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send test event" })).toBeEnabled();
+    expect(screen.queryByText("Test event accepted")).not.toBeInTheDocument();
+  });
+
+  it("validates amount input and clears field error on edit, sends custom currency, and supports CRM", async () => {
+    seedToken(["ADMIN"]);
+    const sendSpy = vi.spyOn(apiClient, "sendTestEvent").mockResolvedValue({ eventId: 101, status: "RECEIVED" });
+    const user = userEvent.setup();
+    renderWithDataRouter("/emit");
+
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "abc" } });
+    await user.click(screen.getByRole("button", { name: "Send test event" }));
+    expect(await screen.findByText(/Enter a valid amount|number/i)).toBeInTheDocument();
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "2500" } });
+    expect(screen.queryByText(/Enter a valid amount|number/i)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "USD" } });
+    await user.click(screen.getByRole("button", { name: "Send test event" }));
+    expect(await screen.findByText("Test event accepted")).toBeInTheDocument();
+    expect(sendSpy.mock.calls[0][1].data).toMatchObject({ amount: 2500, currency: "USD" });
+
+    await user.click(screen.getByRole("button", { name: "New event" }));
+    await user.selectOptions(screen.getByLabelText("App"), "crm");
+    expect(screen.getByLabelText("Event")).toHaveValue("deal.won");
   });
 });

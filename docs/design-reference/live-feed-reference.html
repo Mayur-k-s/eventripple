@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>EventRipple live feed</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
+<style>body{margin:0}a{color:#1847c2}a:hover{color:#0f2f85}button:focus-visible,a:focus-visible{outline:2px solid #1847c2;outline-offset:2px}</style>
+</helmet>
+<div style="min-height: 100%; background: #ffffff; color: #101820; font-family: 'Schibsted Grotesk', sans-serif; font-size: 16px; line-height: 1.45">
+
+  <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 32px; padding: 0 40px; min-height: 64px; border-bottom: 1px solid #d9dfdd">
+    <div style="display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 700">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1847c2" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="2.5"></circle><circle cx="12" cy="12" r="7" opacity=".6"></circle><circle cx="12" cy="12" r="11" opacity=".25"></circle></svg>
+      EventRipple
+    </div>
+    <nav aria-label="Main" style="display: flex; flex-wrap: wrap; gap: 4px 24px; flex: 1 1 auto">
+      <a href="#" aria-current="page" style="color: #101820; font-weight: 600; text-decoration: none; padding: 20px 0 18px; box-shadow: inset 0 -3px 0 #1847c2">Live feed</a>
+      <a href="#" style="color: #53606b; text-decoration: none; padding: 20px 0 18px">History</a>
+      <a href="#" style="color: #53606b; text-decoration: none; padding: 20px 0 18px">Feed wording</a>
+      <a href="#" style="color: #53606b; text-decoration: none; padding: 20px 0 18px">Send a test</a>
+    </nav>
+    <div style="color: #53606b; font-size: 14px">Asha, admin <a href="#" style="margin-left: 16px">Sign out</a></div>
+  </header>
+
+  <section aria-label="Activity today" style="padding: 24px 40px 8px; border-bottom: 1px solid #d9dfdd">
+    <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px">
+      <h1 style="margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.02em">Wednesday, 30 December</h1>
+      <div role="status" style="font-size: 14px; color: #53606b">Live. Last update 23:10</div>
+    </div>
+    <p style="margin: 6px 0 16px; font-size: 18px"><strong>{{ total }} events</strong> {{ scope }}, {{ compare }}</p>
+
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 24px; margin-bottom: 28px">
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <sc-for list="{{ apps }}" as="a" hint-placeholder-count="3">
+          <button type="button" onClick="{{ a.pick }}" aria-pressed="{{ a.on }}" style="display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid {{ a.edge }}; border-radius: 6px; background: {{ a.bg }}; font: inherit; color: #101820; cursor: pointer">
+            <span aria-hidden="true" style="width: 12px; height: 12px; border-radius: 3px; background: {{ a.color }}"></span>
+            <span style="font-weight: 600">{{ a.name }}</span>
+            <span>{{ a.count }}</span>
+            <span style="font-size: 13px; color: #53606b">{{ a.delta }}</span>
+          </button>
+        </sc-for>
+      </div>
+      <div style="display: flex; align-items: center; gap: 20px; font-size: 13px; color: #53606b">
+        <span style="display: flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 18px; height: 2px; background: #101820"></span>Same hour yesterday</span>
+        <button type="button" onClick="{{ toggleTable }}" style="min-height: 44px; border: 0; background: none; padding: 0; font: inherit; color: #1847c2; text-decoration: underline; cursor: pointer">{{ tableLabel }}</button>
+      </div>
+    </div>
+
+    <sc-if value="{{ showChart }}" hint-placeholder-val="{{ true }}">
+      <div style="position: relative; margin-left: 32px">
+        <div style="position: relative; height: 220px" onMouseLeave="{{ leave }}">
+          <sc-for list="{{ grid }}" as="g" hint-placeholder-count="3">
+            <div aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: {{ g.at }}; height: 1px; background: {{ g.line }}">
+              <span style="position: absolute; right: 100%; margin-right: 10px; top: -8px; font-size: 12px; color: #53606b">{{ g.value }}</span>
+            </div>
+          </sc-for>
+          <div style="position: absolute; inset: 0; display: grid; grid-template-columns: repeat(24, minmax(0, 1fr))">
+            <sc-for list="{{ hours }}" as="h" hint-placeholder-count="24">
+              <button type="button" aria-label="{{ h.aria }}" onMouseEnter="{{ h.show }}" onFocus="{{ h.show }}" onBlur="{{ leave }}" onClick="{{ h.show }}" style="position: relative; height: 100%; min-width: 0; padding: 0; border: 0; background: {{ h.wash }}; cursor: default">
+                <span style="position: absolute; left: 14%; right: 14%; bottom: 0; height: {{ h.total }}; display: flex; flex-direction: column-reverse; gap: 2px; border-radius: 4px 4px 0 0; overflow: hidden; opacity: {{ h.strength }}">
+                  <sc-for list="{{ h.parts }}" as="part" hint-placeholder-count="3">
+                    <span style="display: block; flex: {{ part.n }} 1 0; background: {{ part.color }}"></span>
+                  </sc-for>
+                </span>
+                <span aria-hidden="true" style="position: absolute; left: 6%; right: 6%; bottom: {{ h.before }}; height: 2px; background: #101820; display: {{ h.beforeShow }}"></span>
+                <sc-if value="{{ h.peak }}" hint-placeholder-val="{{ false }}">
+                  <span style="position: absolute; left: 50%; transform: translateX(-50%); bottom: {{ h.labelAt }}; white-space: nowrap; font-size: 12px; font-weight: 700; color: #101820">Busiest: {{ h.count }}</span>
+                </sc-if>
+              </button>
+            </sc-for>
+          </div>
+          <sc-if value="{{ tipOn }}" hint-placeholder-val="{{ false }}">
+            <div role="status" style="position: absolute; top: 0; left: {{ tip.left }}; transform: {{ tip.shift }}; width: 190px; box-sizing: border-box; padding: 10px 12px; background: #101820; color: #fff; border-radius: 6px; font-size: 13px; pointer-events: none">
+              <div style="font-weight: 700; margin-bottom: 4px">{{ tip.title }}</div>
+              <sc-for list="{{ tip.rows }}" as="t" hint-placeholder-count="3">
+                <div style="display: flex; align-items: center; gap: 8px">
+                  <span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 2px; background: {{ t.color }}; outline: 1px solid #fff"></span>
+                  <span style="flex: 1">{{ t.name }}</span><span>{{ t.n }}</span>
+                </div>
+              </sc-for>
+              <div style="margin-top: 6px; padding-top: 6px; border-top: 1px solid #53606b">Yesterday: {{ tip.before }}</div>
+            </div>
+          </sc-if>
+        </div>
+        <div aria-hidden="true" style="display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); margin-top: 6px; font-size: 12px; color: #53606b; text-align: center">
+          <sc-for list="{{ ticks }}" as="k" hint-placeholder-count="24"><span>{{ k.text }}</span></sc-for>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ showTable }}" hint-placeholder-val="{{ false }}">
+      <div style="max-height: 242px; overflow: auto">
+        <table style="width: 100%; max-width: 640px; border-collapse: collapse; font-size: 14px; text-align: right">
+          <thead><tr style="border-bottom: 1px solid #101820"><th style="text-align: left; padding: 6px 0">Hour</th><th>Billing</th><th>CRM</th><th>Support</th><th>Yesterday, all apps</th></tr></thead>
+          <tbody>
+            <sc-for list="{{ table }}" as="r" hint-placeholder-count="6">
+              <tr style="border-bottom: 1px solid #e3e8e6"><td style="text-align: left; padding: 4px 0">{{ r.hour }}</td><td>{{ r.b }}</td><td>{{ r.c }}</td><td>{{ r.s }}</td><td>{{ r.y }}</td></tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+    </sc-if>
+  </section>
+
+  <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 40px; padding: 28px 40px 48px">
+    <main style="flex: 999 1 620px; min-width: 0">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline; padding-bottom: 8px; border-bottom: 1px solid #101820">
+        <h2 style="margin: 0; font-size: 18px">{{ heading }}</h2>
+        <sc-if value="{{ filtered }}" hint-placeholder-val="{{ false }}">
+          <button type="button" onClick="{{ clear }}" style="border: 0; background: none; padding: 0; font: inherit; color: #1847c2; text-decoration: underline; cursor: pointer">Show all apps</button>
+        </sc-if>
+      </div>
+      <sc-for list="{{ rows }}" as="r" hint-placeholder-count="9">
+        <div style="display: flex; gap: 16px; align-items: baseline; padding: 15px 0; border-bottom: 1px solid #e3e8e6">
+          <time style="flex: 0 0 48px; font-size: 14px; color: #53606b">{{ r.time }}</time>
+          <span aria-hidden="true" style="flex: 0 0 10px; height: 10px; background: {{ r.color }}"></span>
+          <div style="flex: 1 1 0; min-width: 0; font-size: 17px">{{ r.before }}<strong style="font-weight: 700">{{ r.key }}</strong>{{ r.after }}
+            <sc-if value="{{ r.notable }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; margin-left: 10px; font-size: 13px; font-weight: 600; background: #ffe79a; padding: 0 6px">Notable</span></sc-if>
+          </div>
+          <span style="flex: 0 0 64px; text-align: right; font-size: 14px; color: #53606b">{{ r.app }}</span>
+        </div>
+      </sc-for>
+      <button type="button" style="margin-top: 16px; min-height: 44px; padding: 0 18px; border: 1px solid #101820; border-radius: 6px; background: #fff; font: inherit; font-weight: 500; cursor: pointer">Load earlier events</button>
+    </main>
+
+    <aside aria-label="Needs attention" style="flex: 1 1 280px; max-width: 360px">
+      <h2 style="margin: 0; font-size: 18px; padding-bottom: 8px; border-bottom: 1px solid #101820">Needs attention</h2>
+      <div style="padding: 16px 0; border-bottom: 1px solid #e3e8e6">
+        <div style="font-weight: 600; color: #a1121f">A billing event couldn't be processed</div>
+        <div style="font-size: 14px; color: #53606b; margin: 2px 0 10px">It failed 4 times, last at 21:48. It isn't in the feed.</div>
+        <button type="button" style="min-height: 44px; padding: 0 18px; border: 0; border-radius: 6px; background: #1847c2; color: #fff; font: inherit; font-weight: 600; cursor: pointer">Try again</button>
+      </div>
+      <div style="padding: 16px 0; border-bottom: 1px solid #e3e8e6">
+        <div style="font-weight: 600">A Slack message is waiting</div>
+        <div style="font-size: 14px; color: #53606b; margin: 2px 0 6px">"Rohan won the Initech deal." Slack returned an error. The next try is at 23:12.</div>
+        <a href="#">See Slack deliveries</a>
+      </div>
+      <p style="font-size: 13px; color: #53606b">Keyboard: J and K move through the feed, Enter opens an event.</p>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1140}}'>
+class Component extends DCLogic {
+  state = { app: null, hour: null, table: false };
+  renderVals() {
+    var apps = [
+      { id: 'billing', name: 'Billing', color: '#0e7a56', data: [0,0,0,0,0,0,0,0,1,3,5,4,2,1,3,6,4,3,2,1,2,2,1,1], prev: [0,0,0,0,0,0,0,0,1,2,4,4,3,1,2,4,4,3,2,1,1,1,1,0] },
+      { id: 'crm', name: 'CRM', color: '#6b3fc4', data: [0,0,0,0,0,0,0,0,0,2,3,4,1,0,2,3,5,2,2,1,0,1,1,0], prev: [0,0,0,0,0,0,0,0,0,2,3,3,2,0,2,3,3,3,1,1,0,0,0,0] },
+      { id: 'support', name: 'Support', color: '#a85310', data: [1,0,0,0,0,0,0,1,2,4,3,2,3,2,4,3,3,4,2,2,1,2,1,0], prev: [0,0,0,0,0,0,0,1,2,3,3,3,2,2,3,3,4,3,2,1,1,1,0,0] }
+    ];
+    var picked = this.state.app;
+    var shown = apps.filter((a) => !picked || a.id === picked);
+    var sum = (list) => list.reduce((x, y) => x + y, 0);
+    var at = (list, key, i) => sum(list.map((a) => a[key][i]));
+    var hh = (i) => String(i).padStart(2, '0') + ':00';
+    var idx = Array.from({ length: 24 }, (_, i) => i);
+    var now = idx.map((i) => at(shown, 'data', i));
+    var old = idx.map((i) => at(shown, 'prev', i));
+    var top = Math.ceil((Math.max.apply(null, now.concat(old)) + 1) / 4) * 4;
+    var pct = (n) => (n / top * 100) + '%';
+    var peak = now.indexOf(Math.max.apply(null, now));
+    var total = sum(now), before = sum(old), diff = total - before;
+    var hover = this.state.hour;
+    var hours = idx.map((i) => ({
+      total: pct(now[i]), count: now[i], before: pct(old[i]), beforeShow: old[i] ? 'block' : 'none',
+      parts: shown.map((a) => ({ n: a.data[i], color: a.color })).filter((p) => p.n),
+      peak: i === peak && hover === null, labelAt: 'calc(' + pct(Math.max(now[i], old[i])) + ' + 6px)',
+      wash: hover === i ? '#eef2f1' : 'transparent',
+      strength: i === 23 ? 0.55 : 1,
+      aria: hh(i) + ', ' + now[i] + ' events today, ' + old[i] + ' yesterday',
+      show: () => this.setState({ hour: i })
+    }));
+    var tip = hover === null ? { rows: [] } : {
+      title: hh(hover) + ' to ' + hh((hover + 1) % 24) + (hover === 23 ? ', so far' : ''),
+      rows: shown.map((a) => ({ name: a.name, color: a.color, n: a.data[hover] })),
+      before: old[hover],
+      left: ((hover + 0.5) / 24 * 100) + '%',
+      shift: hover < 3 ? 'translateX(0)' : hover > 20 ? 'translateX(-100%)' : 'translateX(-50%)'
+    };
+    var legend = apps.map((a) => {
+      var d = sum(a.data) - sum(a.prev);
+      return {
+        name: a.name, color: a.color, count: sum(a.data), on: picked === a.id,
+        delta: d === 0 ? 'same' : (d > 0 ? '+' + d : String(d)),
+        edge: picked === a.id ? '#101820' : '#d9dfdd', bg: picked === a.id ? '#eef2f1' : '#ffffff',
+        pick: () => this.setState({ app: picked === a.id ? null : a.id, hour: null })
+      };
+    });
+    var all = [
+      ['23:04','billing','Payment of ','\u20b912,000',' received from Acme',true],
+      ['22:41','support','Neha closed ticket ','TKT-098','',false],
+      ['22:19','billing','Asha created invoice ','INV-104',' for Globex',false],
+      ['22:02','crm','Rohan won the ','Initech',' deal',true],
+      ['21:32','support','Neha opened ticket ','TKT-101','',false],
+      ['20:45','crm','Rohan added customer ','Globex','',false],
+      ['20:11','billing','Payment of ','\u20b94,500',' received from Umbrella',true],
+      ['19:56','support','Neha closed ticket ','TKT-095','',false],
+      ['19:08','billing','Asha created invoice ','INV-103',' for Initech',false]
+    ];
+    var rows = all.filter((r) => !picked || r[1] === picked).map((r) => {
+      var a = apps.find((x) => x.id === r[1]);
+      return { time: r[0], color: a.color, app: a.name, before: r[2], key: r[3], after: r[4], notable: r[5] };
+    });
+    var name = picked ? shown[0].name : null;
+    return {
+      total: total,
+      scope: picked ? 'from ' + name + ' today' : 'today',
+      compare: diff === 0 ? 'the same as yesterday.' : Math.abs(diff) + (diff > 0 ? ' more' : ' fewer') + ' than yesterday.',
+      apps: legend, hours: hours,
+      grid: [0, 1, 2, 3, 4].map((k) => ({ value: top / 4 * k, at: (k * 25) + '%', line: k ? '#e3e8e6' : '#101820' })),
+      ticks: idx.map((i) => ({ text: i % 3 === 0 ? hh(i) : '' })),
+      tip: tip, tipOn: hover !== null, leave: () => this.setState({ hour: null }),
+      showChart: !this.state.table, showTable: this.state.table,
+      tableLabel: this.state.table ? 'Show as chart' : 'Show as table',
+      toggleTable: () => this.setState({ table: !this.state.table, hour: null }),
+      table: idx.filter((i) => at(apps, 'data', i) || at(apps, 'prev', i)).map((i) => ({ hour: hh(i), b: apps[0].data[i], c: apps[1].data[i], s: apps[2].data[i], y: at(apps, 'prev', i) })),
+      rows: rows, filtered: !!picked, heading: name ? name + ' events' : 'Latest',
+      clear: () => this.setState({ app: null, hour: null })
+    };
+  }
+}
+</script>
+</body>
+</html>

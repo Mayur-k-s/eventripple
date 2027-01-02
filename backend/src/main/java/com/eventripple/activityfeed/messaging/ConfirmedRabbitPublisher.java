@@ -1,6 +1,8 @@
 package com.eventripple.activityfeed.messaging;
 
 import com.eventripple.activityfeed.config.MessagingProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageBuilder;
 import org.springframework.amqp.core.MessageDeliveryMode;
@@ -15,6 +17,8 @@ import java.util.concurrent.TimeUnit;
 
 @Component
 public class ConfirmedRabbitPublisher {
+
+    private static final Logger log = LoggerFactory.getLogger(ConfirmedRabbitPublisher.class);
 
     private final RabbitTemplate rabbitTemplate;
     private final MessagingProperties properties;
@@ -57,8 +61,10 @@ public class ConfirmedRabbitPublisher {
             return confirm != null && confirm.ack() && correlationData.getReturned() == null;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
+            log.warn("Interrupted while waiting for RabbitMQ publisher confirm", ex);
             return false;
         } catch (Exception ex) {
+            log.warn("Failed while waiting for RabbitMQ publisher confirm", ex);
             return false;
         }
     }
@@ -89,6 +95,7 @@ public class ConfirmedRabbitPublisher {
             CorrelationData correlationData = sendAsyncRaw(exchange, routingKey, body, contentType);
             return awaitConfirm(correlationData, deadlineNanos);
         } catch (Exception ex) {
+            log.warn("Failed to publish raw message to exchange={} routingKey={}", exchange, routingKey, ex);
             return false;
         }
     }
@@ -108,6 +115,7 @@ public class ConfirmedRabbitPublisher {
             );
             return awaitConfirm(correlationData, deadlineNanos);
         } catch (Exception ex) {
+            log.warn("Failed to publish raw message with header to exchange={} routingKey={}", exchange, routingKey, ex);
             return false;
         }
     }
@@ -118,6 +126,7 @@ public class ConfirmedRabbitPublisher {
             CorrelationData correlationData = sendAsync(exchange, routingKey, eventId);
             return awaitConfirm(correlationData, deadlineNanos);
         } catch (Exception ex) {
+            log.warn("Failed to publish eventId={} to exchange={} routingKey={}", eventId, exchange, routingKey, ex);
             return false;
         }
     }

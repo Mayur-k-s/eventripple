@@ -1,0 +1,68 @@
+.wrapper {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--bg-page);
+  color: var(--ink);
+}
+
+.panel {
+  max-width: 480px;
+  width: 100%;
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  padding: 28px;
+  background: var(--bg-page);
+}
+
+.title {
+  margin: 0 0 8px;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.message {
+  margin: 0 0 20px;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.primary {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--action);
+  border-radius: 6px;
+  background: var(--action);
+  color: #ffffff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.secondary {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  background: var(--bg-page);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary:focus-visible,
+.secondary:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: 2px;
+}

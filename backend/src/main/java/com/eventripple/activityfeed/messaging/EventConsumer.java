@@ -65,8 +65,8 @@ public class EventConsumer {
         try {
             outcome = eventAttemptService.recordFailure(eventId, error);
         } catch (Exception dbError) {
-            log.warn("Could not record failure for eventId={}; sending to first retry queue without counting attempt: {}",
-                    eventId, dbError.getClass().getSimpleName());
+            log.warn("Could not record failure for eventId={}; sending to first retry queue without counting attempt",
+                    eventId, dbError);
             publishOrNackRequeue(
                     RabbitConfig.RETRY_EXCHANGE,
                     RabbitConfig.RETRY_ROUTING_KEY_1,
@@ -83,7 +83,7 @@ public class EventConsumer {
         }
 
         if (outcome.markedFailed()) {
-            log.warn("Event eventId={} failed permanently after {} attempts", eventId, outcome.attempts());
+            log.warn("Event eventId={} failed permanently after {} attempts", eventId, outcome.attempts(), error);
             publishOrNackRequeue(
                     RabbitConfig.DLX_EXCHANGE,
                     RabbitConfig.DLQ_ROUTING_KEY,
@@ -94,7 +94,7 @@ public class EventConsumer {
         } else {
             String retryKey = retryRoutingKeyForAttempt(outcome.attempts());
             log.warn("Event eventId={} failed on attempt {}; scheduling retry {}",
-                    eventId, outcome.attempts(), retryKey);
+                    eventId, outcome.attempts(), retryKey, error);
             publishOrNackRequeue(
                     RabbitConfig.RETRY_EXCHANGE,
                     retryKey,

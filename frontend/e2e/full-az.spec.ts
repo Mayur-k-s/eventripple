@@ -135,13 +135,13 @@ test("dashboard A-Z: login/register, member restrictions, admin screens, and scr
 
   // 3. Member role: /live, /history, /rules (read-only), denied on /emit, /failed, /deliveries.
   await signInAsMemberUi(page, request);
-  await expect(page.getByRole("region", { name: "Last 24 hours" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Emit test event" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Activity today" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Send a test" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Failed events" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Slack deliveries" })).toHaveCount(0);
 
   await page.goto("/rules");
-  await expect(page.getByText("Only admins can change rules.")).toBeVisible();
+  await expect(page.getByText(/read-only|Only admins/i)).toBeVisible();
   for (const deniedPath of ["/emit", "/failed", "/deliveries"]) {
     await page.goto(deniedPath);
     await expect(page.getByText("Only admins can view this page.")).toBeVisible();
@@ -151,15 +151,15 @@ test("dashboard A-Z: login/register, member restrictions, admin screens, and scr
   await page.goto("/live");
   await page.getByRole("button", { name: "Sign out" }).click();
   await signInAsAdminUi(page, "Live feed", false);
-  await expect(page.getByRole("region", { name: "Last 24 hours" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Activity today" })).toBeVisible();
   await assertCleanAndCapture(page, tracker, "live-feed");
 
   await page.getByRole("link", { name: "History" }).click();
   await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
   await assertCleanAndCapture(page, tracker, "history");
 
-  await page.getByRole("link", { name: "Rule editor" }).click();
-  await expect(page.getByRole("heading", { name: "Rule editor" })).toBeVisible();
+  await page.getByRole("link", { name: "Feed wording" }).click();
+  await expect(page.getByRole("heading", { name: "Feed wording" })).toBeVisible();
   await assertCleanAndCapture(page, tracker, "rule-editor");
 
   // Create, preview, edit, and delete a temporary rule cleanly.
@@ -174,16 +174,16 @@ test("dashboard A-Z: login/register, member restrictions, admin screens, and scr
   await page.getByRole("button", { name: "Confirm delete" }).click();
   await expect(page.getByText(tempType)).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Emit test event" }).click();
-  await expect(page.getByRole("heading", { name: "Emit test event" })).toBeVisible();
+  await page.getByRole("link", { name: "Send a test" }).click();
+  await expect(page.getByRole("heading", { name: "Send a test" })).toBeVisible();
   await assertCleanAndCapture(page, tracker, "emit-test-event");
 
   // Submit test event via UI.
-  await page.locator("#emit-source").fill(`e2e-ui-${runId}`);
-  await page.locator("#emit-type").fill(`e2e.emit_${runId}`);
+  await page.locator("#emit-source").selectOption("billing");
+  await page.locator("#emit-type").selectOption("payment.received");
   await page.locator("#emit-subject").fill(`UI-EMIT-${runId}`);
-  await page.getByRole("button", { name: "Send event" }).click();
-  await expect(page.getByText(/Accepted|Event ID/i).first()).toBeVisible();
+  await page.getByRole("button", { name: "Send test event" }).click();
+  await expect(page.getByText(/Test event accepted|Event ID/i).first()).toBeVisible();
 
   await page.getByRole("link", { name: "Failed events" }).click();
   await expect(page.getByRole("heading", { name: "Failed events" })).toBeVisible();
@@ -218,40 +218,6 @@ test("sample apps A-Z: both buttons on billing, crm, support reach SENT and appe
 }) => {
   const runId = createUniqueRunId();
   const samplePassword = "SamplePass123!";
-
-  const apps = [
-    {
-      name: "billing",
-      url: `${BILLING_URL}/`,
-      actor: "Asha",
-      email: "e2e-billing@example.com",
-      actions: [
-        { button: "Create invoice", subject: `INV-E2E-${runId}`, notable: false },
-        { button: "Record payment", subject: `PAY-E2E-${runId}`, notable: true },
-      ],
-    },
-    {
-      name: "crm",
-      url: `${CRM_URL}/`,
-      actor: "Rohan",
-      email: "e2e-crm@example.com",
-      actions: [
-        { button: "Add customer", subject: `CUST-E2E-${runId}`, notable: false },
-        { button: "Mark deal won", subject: `DEAL-E2E-${runId}`, notable: true },
-      ],
-    },
-    {
-      name: "support",
-      url: `${SUPPORT_URL}/`,
-      actor: "Neha",
-      email: "e2e-support@example.com",
-      actions: [
-        { button: "Open ticket", subject: `TKT-OPEN-${runId}`, notable: false },
-        { button: "Close ticket", subject: `TKT-CLOSE-${runId}`, notable: false },
-      ],
-    },
-  ] as const;
-
   const tracker = attachNoiseTracker(page, (url, status) => {
     // Allow initial /api/auth/me 401 and first-run login 401 before registering on a fresh E2E DB.
     if (status === 401 && (url.includes("/api/auth/me") || url.includes("/api/auth/login"))) {
@@ -260,59 +226,91 @@ test("sample apps A-Z: both buttons on billing, crm, support reach SENT and appe
     return false;
   });
 
-  for (const app of apps) {
-    await signInSampleAppUi(page, app.url, app.actor, app.email, samplePassword);
-    await expect(page.locator("body")).toHaveAttribute("data-source", app.name);
-    await expect(page.locator("#source-badge")).toContainText(app.name);
-    // Signed-in displayName should prefill Actor by default.
-    await expect(page.locator("#sample-actor")).toHaveValue(app.actor);
-    if (app.name === "support") {
-      await expect(page.locator("#amount-field")).toBeHidden();
-      await expect(page.locator("#currency-field")).toBeHidden();
-    } else {
-      await expect(page.locator("#amount-field")).toBeVisible();
-      await expect(page.locator("#currency-field")).toBeVisible();
-    }
-    await assertCleanAndCapture(page, tracker, `sample-${app.name}`);
+  const expectedSubjects: Array<{ name: string; subject: string; notable: boolean }> = [];
 
-    for (const action of app.actions) {
-      await page.locator("#sample-subject").fill(action.subject);
-      await page.getByRole("button", { name: action.button }).click();
-      const row = page.locator("article.row", { hasText: action.subject });
-      await expect(row).toBeVisible();
-      await expect(row).toContainText("SENT", { timeout: 15_000 });
-    }
+  // Billing desk (8091)
+  const billingInvoice = `INV-E2E-${runId}`;
+  const billingPayment = `PAY-E2E-${runId}`;
+  await signInSampleAppUi(page, `${BILLING_URL}/`, "Asha", "e2e-billing@example.com", samplePassword);
+  await expect(page.locator("#app-title")).toHaveText("Billing desk");
+  await expect(page.locator("#billing-actor")).toHaveValue("Asha");
+  await assertCleanAndCapture(page, tracker, "sample-billing");
+
+  await page.locator("#tab-invoice").click();
+  await page.locator("#billing-customer").fill(billingInvoice);
+  await page.locator("#billing-submit").click();
+  await expect(page.locator("#entries-list")).toContainText(billingInvoice);
+  await expect(page.locator("#entries-list .entry-row", { hasText: billingInvoice })).toContainText("In EventRipple", { timeout: 15_000 });
+  expectedSubjects.push({ name: "billing", subject: billingInvoice, notable: false });
+
+  await page.locator("#tab-payment").click();
+  await page.locator("#billing-customer").fill(billingPayment);
+  await page.locator("#billing-submit").click();
+  await expect(page.locator("#entries-list .entry-row", { hasText: billingPayment })).toContainText("In EventRipple", { timeout: 15_000 });
+  expectedSubjects.push({ name: "billing", subject: billingPayment, notable: true });
+
+  // Sales pipeline / CRM (8092)
+  const crmCustomer = `CUST-E2E-${runId}`;
+  const crmDeal = `DEAL-E2E-${runId}`;
+  await signInSampleAppUi(page, `${CRM_URL}/`, "Rohan", "e2e-crm@example.com", samplePassword);
+  await expect(page.locator("#app-title")).toHaveText("Sales pipeline");
+  await expect(page.locator("#customer-actor")).toHaveValue("Rohan");
+  await expect(page.locator("#deal-actor")).toHaveValue("Rohan");
+  await assertCleanAndCapture(page, tracker, "sample-crm");
+
+  await page.locator("#customer-name").fill(crmCustomer);
+  await page.locator("#customer-submit").click();
+  await expect(page.locator("#customers-list .stage-item", { hasText: crmCustomer })).toContainText("In EventRipple", { timeout: 15_000 });
+  expectedSubjects.push({ name: "crm", subject: crmCustomer, notable: false });
+
+  await page.locator("#deal-name").fill(crmDeal);
+  await page.locator("#deal-submit").click();
+  await expect(page.locator("#deals-list .stage-item", { hasText: crmDeal })).toContainText("In EventRipple", { timeout: 15_000 });
+  expectedSubjects.push({ name: "crm", subject: crmDeal, notable: true });
+
+  // Help desk / Support (8093)
+  const supportTicket = `TKT-E2E-${runId}`;
+  await signInSampleAppUi(page, `${SUPPORT_URL}/`, "Neha", "e2e-support@example.com", samplePassword);
+  await expect(page.locator("#app-title")).toHaveText("Help desk");
+  await expect(page.locator("#ticket-actor")).toHaveValue("Neha");
+  await assertCleanAndCapture(page, tracker, "sample-support");
+
+  await page.locator("#ticket-id").fill(supportTicket);
+  await page.locator("#open-submit").click();
+  const openRow = page.locator("#open-list .ticket-row", { hasText: supportTicket });
+  await expect(openRow).toBeVisible();
+  await expect(openRow).toContainText("In EventRipple", { timeout: 15_000 });
+  expectedSubjects.push({ name: "support", subject: supportTicket, notable: false });
+
+  await openRow.getByRole("button", { name: "Close ticket" }).click();
+  const closedRow = page.locator("#closed-list .ticket-row", { hasText: supportTicket });
+  await expect(closedRow).toBeVisible();
+  await expect(closedRow).toContainText("In EventRipple", { timeout: 15_000 });
+
+  // Verify every emitted event appears cleanly in eventripple_e2e.feed_item with right notable flag.
+  for (const item of expectedSubjects) {
+    const expectedCount = item.name === "support" ? "2" : "1";
+    await expect
+      .poll(() =>
+        queryE2eDb(
+          `SELECT COUNT(*) FROM feed_item WHERE source = '${item.name}' AND rendered_text LIKE '%${item.subject}%';`,
+        ),
+      )
+      .toBe(expectedCount);
+
+    const notable = queryE2eDb(
+      `SELECT notable FROM feed_item WHERE source = '${item.name}' AND rendered_text LIKE '%${item.subject}%' LIMIT 1;`,
+    );
+    expect(notable, `${item.name} ${item.subject} notable`).toBe(item.notable ? "1" : "0");
   }
 
-  // Verify every single emitted event appears EXACTLY ONCE in eventripple_e2e.feed_item with right notable flag.
-  for (const app of apps) {
-    for (const action of app.actions) {
-      await expect
-        .poll(() =>
-          queryE2eDb(
-            `SELECT COUNT(*) FROM feed_item WHERE source = '${app.name}' AND rendered_text LIKE '%${action.subject}%';`,
-          ),
-        )
-        .toBe("1");
-
-      const notable = queryE2eDb(
-        `SELECT notable FROM feed_item WHERE source = '${app.name}' AND rendered_text LIKE '%${action.subject}%' LIMIT 1;`,
-      );
-      expect(notable, `${app.name} ${action.subject} notable`).toBe(action.notable ? "1" : "0");
-    }
-  }
-
-  // Also confirm they render on the dashboard with the right source tone badge.
+  // Also confirm they render on the dashboard with the right app colour key and notable flag.
   await signInAsAdminUi(page);
-  for (const app of apps) {
-    for (const action of app.actions) {
-      const feedArticle = page.locator("article", { hasText: action.subject });
-      await expect(feedArticle).toBeVisible();
-      await expect(
-        feedArticle.locator(`[data-source-tone="${app.name}"]`).filter({ visible: true }),
-      ).toHaveCount(1);
-      await expect(feedArticle).toHaveAttribute("data-notable", action.notable ? "true" : "false");
-    }
+  for (const item of expectedSubjects) {
+    const feedArticle = page.locator("article", { hasText: item.subject }).first();
+    await expect(feedArticle).toBeVisible();
+    await expect(feedArticle).toHaveAttribute("data-source", item.name);
+    await expect(feedArticle).toHaveAttribute("data-notable", item.notable ? "true" : "false");
   }
 
   // Silence unused lint on request / helper.

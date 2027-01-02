@@ -68,8 +68,8 @@ public class DlqConsumer {
                 try {
                     markFailedIfReceived(parsedEventId);
                 } catch (Exception dbEx) {
-                    log.warn("DLQ consumer could not update eventId={}; delaying retry to avoid tight loop: {}",
-                            parsedEventId, dbEx.getClass().getSimpleName());
+                    log.warn("DLQ consumer could not update eventId={}; delaying retry to avoid tight loop",
+                            parsedEventId, dbEx);
                     delayOrNackRequeue(rawBody, contentType, deliveryTag, channel, false);
                     return;
                 }
@@ -80,8 +80,8 @@ public class DlqConsumer {
                         failedEventService.recordBrokenMessage(bodyText, BROKEN_MESSAGE_REASON);
                         recordedBroken = true;
                     } catch (Exception dbEx) {
-                        log.warn("DLQ consumer could not record broken message; delaying retry to avoid tight loop: {}",
-                                dbEx.getClass().getSimpleName());
+                        log.warn("DLQ consumer could not record broken message; delaying retry to avoid tight loop",
+                                dbEx);
                         delayOrNackRequeue(rawBody, contentType, deliveryTag, channel, false);
                         return;
                     }

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Billing desk</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <h1 id="app-title" class="brand">Billing desk</h1>
+        <div id="user-bar" class="user-bar" hidden>
+          <span id="user-name" class="user-name"></span>
+          <button id="logout-button" type="button" class="link-btn">Log out</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="container">
+      <div id="init-error" class="alert alert-error" role="alert" hidden></div>
+      <div id="notice" class="alert alert-notice" role="status" hidden></div>
+      <div id="error" class="alert alert-error" role="alert" hidden></div>
+
+      <section id="auth-section" class="auth-panel" aria-labelledby="auth-heading" hidden>
+        <h2 id="auth-heading" class="section-heading">Sign in</h2>
+        <p id="auth-subtitle" class="muted">Sign in to record payments and invoices.</p>
+        <form id="auth-form" class="auth-form" novalidate>
+          <div id="auth-name-field" class="field" hidden>
+            <label class="label" for="auth-name">Name *</label>
+            <input id="auth-name" class="input" type="text" autocomplete="name" maxlength="128" required />
+          </div>
+          <div class="field">
+            <label class="label" for="auth-email">Email *</label>
+            <input id="auth-email" class="input" type="email" autocomplete="email" maxlength="255" required />
+          </div>
+          <div class="field">
+            <label class="label" for="auth-password">Password *</label>
+            <input id="auth-password" class="input" type="password" autocomplete="current-password" maxlength="72" required />
+            <ul id="auth-password-rules" class="pw-rules" aria-label="Password requirements" aria-live="polite" hidden>
+              <li id="rule-length" class="pw-rule" data-met="false">8 to 72 characters</li>
+              <li id="rule-letter" class="pw-rule" data-met="false">At least one letter (A–Z or a–z)</li>
+              <li id="rule-number" class="pw-rule" data-met="false">At least one number (0–9)</li>
+              <li id="rule-special" class="pw-rule" data-met="false">At least one special character (e.g. !@#$%)</li>
+            </ul>
+          </div>
+          <p id="auth-pending-hint" class="pw-pending" role="status" hidden>Fill in all required fields and meet every password rule to create your account.</p>
+          <div class="auth-actions">
+            <button id="auth-submit" type="submit" class="btn-primary">Sign in</button>
+            <button id="auth-switch" type="button" class="btn-secondary">Create account</button>
+          </div>
+        </form>
+      </section>
+
+      <div id="workspace" class="workspace" hidden>
+        <main class="entry-card" aria-label="Record billing entry">
+          <div class="tabs" role="tablist" aria-label="Entry type">
+            <button id="tab-payment" type="button" class="tab tab-active" aria-pressed="true">Record a payment</button>
+            <button id="tab-invoice" type="button" class="tab" aria-pressed="false">Create an invoice</button>
+          </div>
+
+          <form id="billing-form" novalidate>
+            <div class="amount-row">
+              <div class="amount-main">
+                <label class="label" for="billing-amount">Amount *</label>
+                <div class="amount-wrap">
+                  <span id="currency-symbol" class="currency-symbol" aria-hidden="true">₹</span>
+                  <input
+                    id="billing-amount"
+                    class="amount-input"
+                    type="text"
+                    inputmode="decimal"
+                    placeholder="12,000"
+                    value="12000"
+                    autocomplete="off"
+                  />
+                </div>
+              </div>
+              <div class="currency-field">
+                <label class="label" for="billing-currency">Currency</label>
+                <select id="billing-currency" class="input">
+                  <option value="INR">INR</option>
+                  <option value="USD">USD</option>
+                  <option value="EUR">EUR</option>
+                  <option value="GBP">GBP</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="label" for="billing-customer">Customer *</label>
+              <input id="billing-customer" class="input" type="text" placeholder="Acme" autocomplete="off" required />
+            </div>
+
+            <div class="field">
+              <label class="label" for="billing-actor">Recorded by</label>
+              <input id="billing-actor" class="input" type="text" autocomplete="off" />
+            </div>
+
+            <button id="billing-submit" type="submit" class="btn-primary submit-full">Record payment</button>
+            <p class="save-note">Saved here first, then sent to EventRipple.</p>
+          </form>
+        </main>
+
+        <section class="entries-section" aria-labelledby="recent-heading">
+          <h2 id="recent-heading" class="entries-heading">Recent entries</h2>
+          <div class="entries-card">
+            <p id="empty-state" class="empty">No recent entries yet.</p>
+            <div id="entries-list" class="entries-list" hidden></div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <script src="/app.js" defer></script>
+  </body>
+</html>

@@ -89,7 +89,7 @@ describe("HistoryPage", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Can't load events right now.");
     await user.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("Asha created invoice INV-1")).toBeInTheDocument();
+    expect(await screen.findByText(/Asha created invoice/)).toBeInTheDocument();
     expect(getFeedSpy).toHaveBeenCalledTimes(2);
   });
 
@@ -102,7 +102,7 @@ describe("HistoryPage", () => {
     });
 
     renderHistory();
-    expect(await screen.findByText("Asha created invoice INV-2")).toBeInTheDocument();
+    expect(await screen.findByText(/Asha created invoice/)).toBeInTheDocument();
     expect(
       screen.getByText("Filter options couldn't load. You can still filter by date."),
     ).toBeInTheDocument();
@@ -118,7 +118,7 @@ describe("HistoryPage", () => {
 
     const user = userEvent.setup();
     renderHistory();
-    await screen.findByText("Asha created invoice INV-1");
+    await screen.findByText("INV-1");
 
     const personSelect = screen.getByLabelText("Person");
     await user.selectOptions(personSelect, "actor_id:u-1");
@@ -150,10 +150,9 @@ describe("HistoryPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Start date must be on or before end date.",
     );
-    await screen.findByRole("option", { name: "crm" });
+    await screen.findByRole("option", { name: "CRM" });
     expect(getFeedSpy).not.toHaveBeenCalled();
 
-    // Update To to valid date -> sends request with exclusive next-day end boundary.
     fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-12-29" } });
     expect(await screen.findByText("No events match these filters.")).toBeInTheDocument();
     expect(getFeedSpy).toHaveBeenCalledWith(
@@ -190,20 +189,18 @@ describe("HistoryPage", () => {
     const user = userEvent.setup();
     renderHistory();
 
-    await screen.findByRole("option", { name: "crm" });
-    await user.selectOptions(screen.getByLabelText("Source"), "crm");
+    await screen.findByRole("option", { name: "CRM" });
+    await user.selectOptions(screen.getByLabelText("App"), "crm");
 
-    // Newer response arrives first.
     resolveSecond({
-      items: [makeItem(20, { source: "crm", renderedText: "CRM deal won" })],
+      items: [makeItem(20, { source: "crm", renderedText: "CRM deal won", subject: null })],
       nextCursor: null,
       watermark: 20,
     });
     expect(await screen.findByText("CRM deal won")).toBeInTheDocument();
 
-    // Older response arrives late and must NOT replace newer results.
     resolveFirst({
-      items: [makeItem(10, { renderedText: "Stale billing event" })],
+      items: [makeItem(10, { renderedText: "Stale billing event", subject: null })],
       nextCursor: null,
       watermark: 10,
     });
@@ -212,7 +209,7 @@ describe("HistoryPage", () => {
     expect(screen.queryByText("Stale billing event")).not.toBeInTheDocument();
   });
 
-  it("keeps existing rows when Load older fails and shows active filter count on toggle", async () => {
+  it("keeps existing rows when Load earlier events fails and shows active filter count on toggle", async () => {
     vi.spyOn(apiClient, "getFacets").mockResolvedValue(DEFAULT_FACETS);
     vi.spyOn(apiClient, "getFeed")
       .mockResolvedValueOnce({
@@ -225,16 +222,16 @@ describe("HistoryPage", () => {
     const user = userEvent.setup();
     renderHistory("/history?source=billing&type=invoice.created");
 
-    expect(await screen.findByText("Asha created invoice INV-10")).toBeInTheDocument();
+    expect(await screen.findByText("INV-10")).toBeInTheDocument();
     const toggleBtn = document.querySelector('[aria-controls="history-filters-panel"]');
     expect(toggleBtn).toHaveTextContent("Filters (2)");
     expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
 
-    await user.click(screen.getByRole("button", { name: "Load older" }));
+    await user.click(screen.getByRole("button", { name: "Load earlier events" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn't load older events. Try again.",
+      "Couldn't load earlier events. Try again.",
     );
-    expect(screen.getByText("Asha created invoice INV-10")).toBeInTheDocument();
+    expect(screen.getByText("INV-10")).toBeInTheDocument();
   });
 
   it("loads older page successfully, toggles mobile filter panel, and preserves custom URL filter options", async () => {
@@ -246,7 +243,7 @@ describe("HistoryPage", () => {
         watermark: 10,
       })
       .mockResolvedValueOnce({
-        items: [makeItem(9, { renderedText: "Older event 9" })],
+        items: [makeItem(9, { renderedText: "Older event 9", subject: null })],
         nextCursor: null,
         watermark: 10,
       });
@@ -254,40 +251,41 @@ describe("HistoryPage", () => {
     const user = userEvent.setup();
     renderHistory("/history?actorId=u-custom&source=custom-src&type=custom.type");
 
-    expect(await screen.findByText("Asha created invoice INV-10")).toBeInTheDocument();
+    expect(await screen.findByText("INV-10")).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "u-custom" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "custom-src" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "custom.type" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Custom-src" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Custom type" })).toBeInTheDocument();
 
     const toggleBtn = document.querySelector('[aria-controls="history-filters-panel"]') as HTMLButtonElement;
     fireEvent.click(toggleBtn);
     expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
 
-    await user.click(screen.getByRole("button", { name: "Load older" }));
+    await user.click(screen.getByRole("button", { name: "Load earlier events" }));
     expect(await screen.findByText("Older event 9")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Load older" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load earlier events" })).not.toBeInTheDocument();
   });
 
-  it("signs out when facets, feed, or Load older returns 401", async () => {
+  it("signs out when facets returns 401", async () => {
     vi.spyOn(apiClient, "getFacets").mockRejectedValueOnce(new ApiError(401, "UNAUTHORIZED", "Expired"));
     vi.spyOn(apiClient, "getFeed").mockResolvedValueOnce({ items: [], nextCursor: null, watermark: 0 });
     renderHistory();
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Your session has ended. Sign in again.");
   });
 
-  it("signs out when Load older returns 401", async () => {
+  it("signs out when Load earlier events returns 401", async () => {
     vi.spyOn(apiClient, "getFacets").mockResolvedValue(DEFAULT_FACETS);
     vi.spyOn(apiClient, "getFeed")
       .mockResolvedValueOnce({ items: [makeItem(10)], nextCursor: "c-10", watermark: 10 })
       .mockRejectedValueOnce(new ApiError(401, "UNAUTHORIZED", "Expired"));
     const user = userEvent.setup();
     renderHistory();
-    await screen.findByText("Asha created invoice INV-10");
-    await user.click(screen.getByRole("button", { name: "Load older" }));
+    await screen.findByText("INV-10");
+    await user.click(screen.getByRole("button", { name: "Load earlier events" }));
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
-  it("updates Type, From, To, and Clear filters controls cleanly", async () => {
+  it("updates Event, From, To, and Clear filters controls cleanly", async () => {
     vi.spyOn(apiClient, "getFacets").mockResolvedValue(DEFAULT_FACETS);
     const getFeedSpy = vi.spyOn(apiClient, "getFeed").mockResolvedValue({
       items: [makeItem(10)],
@@ -296,8 +294,8 @@ describe("HistoryPage", () => {
     });
     const user = userEvent.setup();
     renderHistory();
-    await screen.findByRole("option", { name: "deal.won" });
-    await user.selectOptions(screen.getByLabelText("Type"), "deal.won");
+    await screen.findByRole("option", { name: "Deal won" });
+    await user.selectOptions(screen.getByLabelText("Event"), "deal.won");
     fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-12-20" } });
     fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-12-28" } });
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
@@ -338,7 +336,7 @@ describe("HistoryPage", () => {
 
     const user = userEvent.setup();
     renderHistory();
-    await screen.findByText("Asha created invoice INV-10");
+    await screen.findByText("INV-10");
 
     await user.keyboard("?");
     expect(await screen.findByRole("dialog")).toHaveTextContent("Keyboard shortcuts");
@@ -347,11 +345,44 @@ describe("HistoryPage", () => {
 
     await user.keyboard("j");
     await user.keyboard("{Enter}");
-    expect(await screen.findByRole("dialog")).toHaveTextContent("Event #100");
+    expect(await screen.findByRole("dialog")).toHaveTextContent("evt-100");
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     await user.keyboard("/");
     expect(screen.getByLabelText("Person")).toHaveFocus();
+  });
+
+  it("deduplicates older events, retries errors, and signs out on 401 when loading earlier", async () => {
+    vi.spyOn(apiClient, "getFacets").mockResolvedValue(DEFAULT_FACETS);
+    const getFeedSpy = vi
+      .spyOn(apiClient, "getFeed")
+      .mockResolvedValueOnce({
+        items: [makeItem(20)],
+        nextCursor: "c-20",
+        watermark: 20,
+      })
+      .mockRejectedValueOnce(new NetworkError("drop"))
+      .mockResolvedValueOnce({
+        items: [makeItem(20), makeItem(19)],
+        nextCursor: "c-19",
+        watermark: 20,
+      })
+      .mockRejectedValueOnce(new ApiError(401, "UNAUTHORIZED", "Expired"));
+
+    const user = userEvent.setup();
+    renderHistory();
+    await screen.findByText("INV-20");
+
+    await user.click(screen.getByRole("button", { name: "Load earlier events" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load earlier events. Try again.");
+
+    await user.click(screen.getByRole("button", { name: "Load earlier events" }));
+    expect(await screen.findByText("INV-19")).toBeInTheDocument();
+    expect(screen.getAllByText("INV-20")).toHaveLength(1);
+
+    await user.click(screen.getByRole("button", { name: "Load earlier events" }));
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(getFeedSpy).toHaveBeenCalledTimes(4);
   });
 });

@@ -59,7 +59,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
         </header>
         <dl className={styles.list}>
           {SHORTCUTS.map((entry) => (
-            <div key={entry.key} style={{ display: "contents" }}>
+            <div key={entry.key} className={styles.row}>
               <dt>
                 <kbd className={styles.key}>{entry.key}</kbd>
               </dt>

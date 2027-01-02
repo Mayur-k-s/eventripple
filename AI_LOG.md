@@ -845,6 +845,311 @@ No secrets, tokens, or passwords are recorded here. Where a detail or measuremen
   - `docker compose -f ci/docker-compose.ci.yml build jenkins` stalled in `jenkins-plugin-cli` for ~20 min due to slow/throttled `updates.jenkins.io` downloads (`curl`: `179966/229351 bytes` before timeout) and was cancelled; approved Option 2: install `github:1.48.0` via live Jenkins UI while keeping it pinned in `ci/plugins.txt` for future fresh builds.
 - **Still pending:** PR checks/merge; user installs `GitHub` plugin in Jenkins UI, creates `smee.io` channel in `ci/.env.smee`, adds GitHub webhook, updates Jenkins job URL + trigger, clicks **Build Now** once to register `githubPush()`, then run harmless push test to confirm auto-trigger.
 
+### UI Redesign (`ui-redesign`, branched from `main` `5656773`)
+- **Goal / what was asked:** Redesign the entire EventRipple dashboard and split/redesign all three sample apps into distinct plain HTML/CSS/JS products in one pass, including optional backend `offsetMinutes` local-hour alignment on `GET /api/feed/analytics`, keeping all existing routes, roles, auth, SSE, shortcuts, drawer, URL filters, and quality gates.
+- **What was built:**
+  - **Backend (`offsetMinutes`):** `backend/src/main/java/com/eventripple/activityfeed/feed/controller/FeedController.java`, `FeedService.java`, `FeedQueryRepository.java`; added tests in `FeedServiceAnalyticsTest.java` and `FeedAnalyticsIntegrationTest.java` for `0`, `+330`, negative offsets, boundaries (`-840`/`840`), and invalid values (`-841`/`841`).
+  - **Dashboard shell & tokens:** replaced `@fontsource/sora` and `@fontsource/dm-sans` with pinned `@fontsource/schibsted-grotesk@5.3.1`; updated `frontend/src/styles/{tokens,global}.css`, `main.tsx`, `auth/token.ts`, `api/client.ts`, `components/{AppShell,Button,Input,StatePanel,SourceBadge}.{tsx,module.css}`, and added `frontend/src/lib/labels.ts` + `labels.test.ts`. Removed superseded `AnalyticsStrip`.
+  - **Live feed & chart:** added `frontend/src/components/ActivityChart.{tsx,module.css,test.tsx}` (single 220 px stacked hourly chart with legend filter, `?source=` URL sync, yesterday ticks, peak label, tooltip, `"so far"` current hour, `"Show as table"` toggle); rebuilt `LiveFeedPage.{tsx,module.css,test.tsx}`, `FeedRow.{tsx,module.css}` (app square, safe bold text, `#ffe79a` `Notable` highlight, admin-only `Needs attention` column).
+  - **Other dashboard pages & dialogs:** redesigned `LoginPage.tsx`, `RegisterPage.tsx`, `AuthPage.module.css`, `HistoryPage.{tsx,module.css,test.tsx}`, `RuleEditorPage.{tsx,module.css,test.tsx}` (`Feed wording`), `EmitTestEventPage.{tsx,module.css,test.tsx}` (`Send a test`), `FailedEventsPage.{tsx,module.css,test.tsx}`, `SlackDeliveriesPage.{tsx,module.css,test.tsx}`, `EventDetailDrawer.{tsx,module.css,test.tsx}`, `ShortcutsDialog.{tsx,module.css,test.tsx}`. Replaced every `"Paste a new token to continue"` with `"Your session has ended. Sign in again."`.
+  - **Sample apps:** removed shared static assets from `sample-apps/producer-core/src/main/resources/static/` and created distinct `index.html`, `styles.css`, and `app.js` under `sample-apps/billing-app/` (**Billing desk**), `sample-apps/crm-app/` (**Sales pipeline**), and `sample-apps/support-app/` (**Help desk**).
+  - **E2E tests:** updated `frontend/e2e/{analytics,auth,event-detail,failed-events,full-az,slack-deliveries}.spec.ts` and `helpers.ts` for new labels and sample-app UIs.
+  - **Docs:** updated `docs/design.md` Section 10 and `docs/frontend-status.md`.
+- **How it was verified (real results):**
+  - Frontend: `npm run typecheck && npm run test:coverage && npm run build` passed — `27/27` files, `149/149` tests; **Stmts `95.25%`**, **Branches `90.02%`**, **Funcs `95.51%`**, **Lines `95.45%`**; Vite build green (`329ms` after visual polish fixes).
+  - Backend: `./mvnw -B verify org.pitest:pitest-maven:mutationCoverage` passed — `167/167` tests, JaCoCo **`98.20%` line (`2508/2554`) / `91.54%` branch (`747/816`)**, PIT **`85%`** (`243/286` killed).
+  - Sample apps: `./mvnw -B clean verify` passed (`5/5` modules, `28/28` tests); `node --check` passed on all 3 `app.js`; zero `innerHTML` matches across all 3 sample apps and production frontend code; `tabular-nums` appears only in `.table-num` (`global.css:85`); zero forbidden fonts/gradients/shadows/glass strings.
+  - Screenshots: captured 25 PNGs (`360px` & `1440px`) across every dashboard route, event detail drawer, mobile menu drawer, and all 3 sample apps via Playwright with mocked API responses (`ALL_SCREENSHOTS_CLEAN_NO_OVERFLOW`, `0px` horizontal overflow everywhere) and visually inspected them.
+- **Problems and fixes:**
+  - `ActivityChart` legend buttons had no whitespace between `<span>` elements (`"Billing4+2"` accessible name) — added `{" "}` between spans so screen readers announce `"Billing 4 +2"`.
+  - First parallel backend + frontend run caused CPU contention (`RuleEditorPage` 15 s timeout, `SlackNotificationIntegrationTest` container timeout, `SlackWebhookNotifierTest` WireMock timeout); re-running sequentially passed all 3 suites cleanly (`Slack` tests 6/6 in 27.6 s, full backend 167/167, frontend 149/149 in 10 s).
+  - Visual screenshot inspection caught: `Notable` badge wrap indent on `360px` (`FeedRow.module.css` `margin-left: 10px` removed and replaced with inline space) and staggered `Status` dropdown alignment on `FailedEventsPage` and `SlackDeliveriesPage` (switched `.filterGroup > div` to inline row alignment).
+  - Starting sample apps individually with `./mvnw -pl billing-app spring-boot:run` failed because `producer-core` was not installed in `~/.m2`; passing `-am` resolves the reactor dependency.
+- **Still pending:**
+  - Live `npm run test:e2e` against `eventripple_e2e` was **not run** because the user's dev backend was actively running on port `8081` (left untouched).
+  - Sample-app screenshots used mocked `/api/records` and `/api/outbox` payloads whose keys differed slightly from the real JSON (`dataJson` vs `data`, missing `eventId`), so amounts showed `"No amount"` / `"Waiting to send"` in those mock PNGs only.
+
+### Isolated Compose Demo (`ui-redesign-compose`, branched from `ui-redesign` `6716306`)
+- **Goal / what was asked:** Run the entire redesigned stack (dashboard, both backend replicas, MySQL, RabbitMQ, and all three sample apps) in Docker Compose so the user can inspect all live outputs.
+- **What was built:** Branched `ui-redesign-compose` from `ui-redesign` and checked out the verified Compose/Dockerfile/Nginx/init files from `feat/local-compose-deploy` (`backend/.dockerignore`, `frontend/.dockerignore`, `frontend/Dockerfile`, `sample-apps/.dockerignore`, `sample-apps/Dockerfile`, `scripts/mysql-init/01-sample-schemas.sh`, `docker-compose.yml`, `nginx/nginx.conf`) — not committed yet.
+- **How it was verified (real results):**
+  - Started isolated project `eventripple-demo` (`--env-file .env --profile full up -d --build --wait`) with free ports (`DB_PORT=3310`, `RABBITMQ_PORT=5674`, `RABBITMQ_MANAGEMENT_PORT=15674`, `NGINX_PORT=8088`, `BILLING_PORT=8091`, `CRM_PORT=8092`, `SUPPORT_PORT=8093`, `CORS_ALLOWED_ORIGINS=http://127.0.0.1:8088`). All 8 containers (`mysql`, `rabbitmq`, `app1`, `app2`, `nginx`, `billing-app`, `crm-app`, `support-app`) built cleanly (`281.3s`) and reached `Healthy` (`6m23s` total).
+  - Seeded all 6 sample-app templates into `eventripple-demo` via `scripts/seed-sample-templates.mjs` (`invoice.created`, `payment.received`, `customer.added`, `deal.won`, `ticket.opened`, `ticket.closed`).
+  - HTTP checks: `200` on `http://127.0.0.1:8088/`, `/actuator/health`, `http://127.0.0.1:8091/` & `/api/app-info`, `8092`, and `8093`. `GET /api/feed/analytics?hours=72&offsetMinutes=330` returned IST-aligned UTC bounds (`"from":"2026-12-28T08:30:00Z","to":"2026-12-31T08:30:00Z"`).
+- **Still pending:** Uncommitted Compose files on `ui-redesign-compose`; user inspects the live UI and confirms when to stop/remove `eventripple-demo`.
+
+### Auth Validation, Sample-App Data Parsing, and Live Delivery Fixes (`ui-redesign-compose`)
+- **Goal / what was asked:** Remove the `"Use 8 to 72 UTF-8 bytes."` line below passwords, enforce live password rules (8–72 chars, letter, number, special char) and mandatory fields (`*`) with **Create account** shown only once satisfied, fix left-aligned auth cards across all three sample apps, fix `"No amount"` / missing deal values, fix events stuck on `"Waiting to send"`, and verify end-to-end across `1440px` and `360px`.
+- **What was built:**
+  - **Dashboard password rules & mandatory fields:** added `frontend/src/lib/password.ts` + `password.test.ts`; updated `frontend/src/pages/RegisterPage.tsx`, `LoginPage.tsx`, `AuthPage.module.css`, `RegisterPage.test.tsx`, `LoginPage.test.tsx`, and `frontend/e2e/auth.spec.ts` (removed `"8 to 72 bytes"` hint, added `*` labels and `required`, live 4-rule checklist, `Create account` revealed only when all required fields & rules pass).
+  - **Sample apps (`billing-app`, `crm-app`, `support-app`):** centered `.auth-panel` (`margin: 40px auto`, `border-top` accent bar matching each app's theme, full-width vertical button stack), removed byte hint, added `*` labels and live 4-rule password checklist hiding `Create account` until valid, and added `parseRecordData()` in `billing-app` and `crm-app` so Spring Boot's JSON-string `RecordResponse.data` parses amounts/values cleanly.
+  - **Live delivery fix:** root cause of `"Waiting to send"` was `HTTP 401 from aggregator — service token may be expired or invalid` in container logs (saved `.env` service tokens were expired). Rebuilt and restarted `eventripple-demo` with freshly minted 7-day service tokens (`JWT_TTL_SECONDS=604800`, never printed or committed) and seeded all 6 sample-app templates into the fresh DB via `scripts/seed-sample-templates.mjs`.
+- **How it was verified (real results):**
+  - `cd frontend && npm run typecheck && npm run test:coverage && npm run build`: `28/28` files, `151/151` tests passed; **Stmts `95.21%`**, **Branches `90.08%`**, **Functions `95.56%`**, **Lines `95.41%`**; `password.ts`, `LoginPage.tsx`, and `RegisterPage.tsx` all `100%`; Vite build `772ms`.
+  - `cd sample-apps && ./mvnw -B clean verify`: `5/5` modules `BUILD SUCCESS` (`02:10 min`); `node --check` passed on all 3 `app.js`; zero `innerHTML` matches.
+  - `eventripple-demo` rebuilt (`5m23s`), all 8 containers `Healthy`.
+  - Live Playwright verification (`http://127.0.0.1:8088`, `8091`, `8092`, `8093`, zero mocks): confirmed `Create account` stays hidden until all fields & rules pass on dashboard and all 3 sample apps; confirmed real records render **`₹12,00,000` / `₹45,000`** (`In EventRipple`) on Billing desk, **`₹25,00,000` / `₹95,000`** (`In EventRipple`) on Sales pipeline, and **`In EventRipple`** on Help desk; confirmed **`10 events today`** live on dashboard (`Live. Last update 14:06`, IST `13:00` peak + faded `14:00` current hour, bolded amounts/subjects, `#ffe79a` `Notable` highlight) with **`0px` horizontal overflow** at `1440px` and `360px`.
+- **Problems and fixes:**
+  - `RegisterPage.test.tsx` initially missed the `"Error: "` prefix on `Input` validation messages and tested clearing an `<input type="email">` error with `" "` (stripped by jsdom); switched to regex match and typing `"m"`.
+  - The 4 events sent before template seeding kept their fallback wording (`Mayur K S · payment.received · niha`, `notable=False`); all 6 events sent after seeding rendered with full template wording and `notable=True` where configured.
+- **Still pending:** All changes on `ui-redesign-compose` remain uncommitted awaiting user review.
+
+### Live Feed Visual Polish & Event Detail Check (`ui-redesign-compose`)
+- **Goal / what was asked:** Replace the dark chart tooltip with a theme-matching light popup, remove `+N` delta suffixes from the app legend buttons, eliminate the empty right-side space on the member Live feed (and align wide pages cleanly), polish the hourly table and remove its bottom row border, and verify event detail drawer fields are accurate.
+- **What was built:**
+  - `frontend/src/components/ActivityChart.{tsx,module.css,test.tsx}`: switched `.tooltip` to white `#ffffff` with hairline border and `2px` ink top edge; removed `+N` delta span and unused `formatDelta` helper so buttons show `Billing 5`, `CRM 6`, `Support 2`; hid `"Same hour yesterday"` key in table mode; made the table full-width inside a hairline container with soft header shading, app-colour squares in headers, a bold `Total` column, and no bottom border on the last row.
+  - `frontend/src/pages/{LiveFeedPage,HistoryPage,FailedEventsPage,SlackDeliveriesPage}.module.css`: removed narrow `max-width` constraints so the member `Latest` feed and list/table pages span full width aligned with the top bar and chart.
+  - `frontend/src/components/EventDetailDrawer.tsx`: renamed event processing `Attempts` label to **`Retries`** (verified in `EventAttemptService.java:43` that `activity_event.attempts` only increments on failure/retry, so `0` means processed on the first try; Slack delivery keeps `Attempts`, which increments to `1` on send).
+  - `frontend/src/pages/RuleEditorPage.test.tsx`: changed `getByLabelText("Event type")` to `await findByLabelText("Event type")` to fix an async timing race.
+- **How it was verified (real results):**
+  - `cd frontend && npm run typecheck && npm run test:coverage && npm run build`: `28/28` files, `151/151` tests passed; **Stmts `95.26%`**, **Branches `90.24%`**, **Functions `95.55%`**, **Lines `95.45%`**; Vite build `433ms`.
+  - Rebuilt and restarted `nginx` in `eventripple-demo` (`2m7s`, all 8 containers `Healthy`).
+  - Visually inspected fresh live Playwright screenshots at `1440px` (`polish-tooltip-1440`, `polish-table-1440`, `polish-drawer-1440`) confirming the light tooltip, clean legend buttons, full-width bordered table without trailing border, full-width alignment, and accurate event detail drawer (`Status: In feed`, `Retries: 0`, `Slack delivery: Sent`, `Attempts: 1`).
+- **Logo follow-up:** Briefly swapped `RippleMark` to Lucide `Activity` (thinking user meant `main`'s pre-redesign icon); user clarified they wanted the **concentric circles ripple mark** (`cx=12 cy=12`, `r=2.5/7/11`). Restored the concentric circles SVG in `frontend/src/components/AppShell.tsx` and rebuilt `nginx` in `eventripple-demo` (`3.7s`).
+- **Demo guide:** Created `DEMO.md` consolidating start/stop commands, all local/dev/Compose/CI ports and URLs, deployed cloud URLs, Prisma Studio commands & key tables, backend reports (JaCoCo, PIT, SonarQube, Swagger), frontend reports (Vitest V8, Playwright, screenshots), all 14 CI checks with why/threshold/location, and additional engineering reports (`docs/performance-report.md`, `docs/test-report.md`, `docs/frontend-status.md`, `docs/design.md`, `docs/deployment-plan.md`, `AI_LOG.md`).
+- **Q&A notes:** Created `question.md` documenting all Nginx reverse-proxy, two-replica load balancing, Docker private internal network (`eventripple-demo_default`, including a plain-English reading guide for `docker network inspect`), `Send a test`, `Retries` vs `Attempts`, and sample-app delivery troubleshooting questions and answers with verified live outputs.
+- **Still pending:** All changes on `ui-redesign-compose` remain uncommitted awaiting user review.
+
+### Demo Folder & Documentation (`demo/start-stop.md`, `demo/database.md`)
+- **Goal / what was asked:** Add a `demo/` folder containing one Markdown file with start/stop application commands and another Markdown file with details about the database (plus earlier request to view all databases and tables using Prisma Studio).
+- **What was built:**
+  - `demo/start-stop.md` — copy-paste commands to start, rebuild with fresh 7-day sample-app service tokens, seed sample templates, stop, health-check, and view URLs/ports for the isolated `eventripple-demo` Compose stack, local dev mode, and CI tools (Jenkins/SonarQube).
+  - `demo/database.md` — reference for both MySQL `8.4.13.1` containers (`eventripple-demo-mysql-1` on `127.0.0.1:3310`, `eventripple-mysql-1` on `127.0.0.1:3308`), scoped DB users, all 9 aggregator tables and 4 producer tables per schema, ER diagrams, `feed_item` `RANGE COLUMNS (occurred_at)` partitions (`p2026_09`–`p2027_03` + `p_future`), 2026-12-31 `information_schema.tables.TABLE_ROWS` snapshots, Flyway migration files (`V1`–`V9` backend, `V1`–`V2` sample apps) + checksum guard, Prisma Studio `7.10.0` host commands (read-only), and `docker exec` SQL check commands.
+  - Started 5 read-only Prisma Studio (`7.10.0`) instances on the host via an out-of-repo scratch script (`localhost:5556` dev `eventripple`, `5557` demo `eventripple`, `5558` demo `sample_billing`, `5559` demo `sample_crm`, `5560` demo `sample_support`).
+- **How it was verified (real results):**
+  - Queried both running MySQL containers via `docker exec` for `SHOW DATABASES`, `information_schema.tables` row counts, `information_schema.partitions` for `feed_item`, and `SHOW TABLES` under each scoped user (`DB_USER`, `billing_app`, `crm_app`, `support_app`) — all exited `0` with exact table names and counts recorded in `demo/database.md`.
+  - Read `backend/src/main/resources/db/migration/V1`–`V9` and `sample-apps/producer-core/src/main/resources/db/migration/V1`–`V2` plus `scripts/mysql-init/01-sample-schemas.sh` and `scripts/create-sample-schemas.sh` to verify keys, constraints, and foreign keys.
+  - Confirmed HTTP `200` on all 5 Prisma Studio endpoints (`http://localhost:5556`–`5560`).
+  - Browser visual check of Prisma Studio was skipped because Chrome remote debugging (`DevToolsActivePort`) was not enabled.
+- **Problems and fixes:**
+  - `DEMO.md` listed outdated table names (`outbox_event`, `outbox_entry`, and sample `app_user`); `demo/database.md` uses the actual names verified in MySQL (`outbox`, `producer_outbox`, `producer_user`).
+  - `DEMO.md` was left untouched because the user did not ask to edit it.
+- **Design decisions:** Kept `demo/` concise with two focused Markdown files (`start-stop.md` and `database.md`) matching the request, without storing any secrets, tokens, or passwords.
+- **Changes of plan:** None.
+- **Still pending:** `demo/start-stop.md`, `demo/database.md`, and this `AI_LOG.md` entry are uncommitted. `DEMO.md` still has the outdated table names noted above.
+
+### Option 1 Commit, Logging/Error Handling, Mail & HR Sample Apps, and Coverage (`feat/logging-mail-hr`)
+- **Goal / what was asked:** Commit verified work on `ui-redesign-compose` (leaving `question.md` and `docs/design-reference/` untracked), branch `feat/logging-mail-hr`, and complete Part 1 (logging & stack traces), Part 2 (`mail-app` on `8094` and `hr-app` on `8095`), and Part 3 (target 100% coverage honestly, add JaCoCo to `sample-apps`, raise gates to reached figures). Push only `feat/logging-mail-hr` at the end.
+- **What was built:**
+  - `ui-redesign-compose` commit `2950df3` (`feat(ui,compose): add live password rules, compose stack, and demo guide`, 36 explicitly listed files; `question.md`, `docs/design-reference/`, whitespace-only `frontend/index.html`, and 0-byte `frontend/public/favicon.svg` left uncommitted).
+  - **Part 1 (`4a75062` `feat: improve logging and error handling`, 36 files):**
+    - `.gitignore`: added `logs/`, `*.log`, `*.log.*`.
+    - `backend/src/main/resources/logback-spring.xml`, `LogRedactor.java`, `RedactingMessageConverter.java`, `RedactingThrowableProxyConverter.java`, `RequestIdFilter.java`; moved `MaxBodySizeFilter` to `Ordered.HIGHEST_PRECEDENCE + 1`; added `server.error.include-stacktrace: never`, `include-message: never`, `include-exception: false` in `application.yml`.
+    - Passed `Throwable` exceptions in `NotificationSender`, `OutboxCleanupJob`, `PartitionMaintenanceJob`, `UnprocessedEventSweeper`, `OutboxRelay`, `FeedLivePublisher`, `FeedLiveConsumer`, `EventConsumer`, `DlqConsumer`, `ConfirmedRabbitPublisher`, and `EventRippleMetrics`; added `INFO` completion logs in `NotificationSender` and `OutboxRelay`.
+    - `sample-apps/producer-core`: added `logback-spring.xml`, `ProducerLogRedactor`, `ProducerRedactingMessageConverter`, `ProducerRedactingThrowableProxyConverter`, `ProducerRequestIdFilter`, `server.error.*` suppression in `producer-defaults.yml`, catch-all `500` & `HttpMessageNotReadableException` handlers in `ProducerExceptionHandler`, and cause-class warning in `AggregatorClient` (plus `Throwable` in `ProducerOutboxSender`).
+    - `frontend`: added `ErrorBoundary.{tsx,module.css,test.tsx}` wrapping `<App />` in `main.tsx`. Zero `console.*` calls in `frontend/src/`.
+    - Tests: `GlobalExceptionHandlerTest` (nested cause logged once, no stack trace in JSON, secrets redacted via real Logback pattern), `RequestIdFilterTest`, `ProducerExceptionHandlerTest`, `ProducerRequestIdFilterTest`, `ErrorBoundary.test.tsx`.
+  - **Part 2 (`fb0e6e0` `feat: add mail and HR sample apps`, 34 files):**
+    - Added `sample-apps/mail-app` (`8094`, `sample_mail`/`mail_app`, `ER_MAIL_SESSION`, Mailroom UI, zero `innerHTML`) and `sample-apps/hr-app` (`8095`, `sample_hr`/`hr_app`, `ER_HR_SESSION`, People & leave UI, zero `innerHTML`), reusing `producer-core` with zero copied Java code.
+    - Added `MailApplicationConfigTest`, `MailWebMvcTest`, `MailArchitectureTest`, `HrApplicationConfigTest`, `HrWebMvcTest`, and `HrArchitectureTest`.
+    - Updated `sample-apps/pom.xml`, `sample-apps/Dockerfile`, `AppInfoController.java` + test (`mail` → `Mail`, `hr` → `HR`), `scripts/create-sample-schemas.sh`, `scripts/mysql-init/01-sample-schemas.sh`, `scripts/mint-dev-token.mjs`, `scripts/seed-sample-templates.mjs`, `.env.example`, `docker-compose.yml`, `README.md`, `frontend/src/styles/tokens.css`, `labels.ts` + `labels.test.ts`, `ActivityChart.tsx`, and `EmitTestEventPage.tsx`.
+    - Silently appended missing `MAIL_DB_PASSWORD`, `HR_DB_PASSWORD`, `MAIL_SERVICE_TOKEN`, `HR_SERVICE_TOKEN` to `.env` without printing or modifying existing keys.
+  - **Part 3 (`test: raise coverage`):**
+    - Added `jacoco-maven-plugin:0.8.16` to `sample-apps/pom.xml` (no exclusions) and `check-coverage` gate (`0.95` line / `0.87` branch) to `sample-apps/producer-core/pom.xml`.
+    - Added real-behavior tests in `AggregatorClientTest`, `ProducerOutboxSenderTest`, and `ProducerCoreServicesTest`.
+    - Raised `backend/pom.xml` gate from `0.95/0.90` to `0.97` line / `0.91` branch.
+    - Raised `frontend/vitest.config.ts` thresholds from `90/90/90/90` to `95` lines / `95` statements / `90` branches / `95` functions.
+- **How it was verified (real results):**
+  - Pre-commit on `ui-redesign-compose`: frontend `28/28` files / `151/151` tests (`95.26% / 90.18% / 95.55% / 95.45%`, build `309ms`), Gitleaks `67 commits scanned`, `no leaks found`, manual diff & `DEMO.md` scan clean.
+  - Part 2 live mock-mode verification against `eventripple-demo` (`http://127.0.0.1:8088`, MySQL `127.0.0.1:3310`, mock Slack): created `sample_mail`/`sample_hr`, seeded 4 templates (`mail.sent`, notable `mail.bounced`, `leave.requested`, notable `leave.approved`), booted `mail-app` (`8094`) and `hr-app` (`8095`) to `UP`, sent all 4 events (`SENT 1`), resent all 4 exact `eventId`s (`HTTP 202`), verified feed counts (`mail`: `2`, `hr`: `2`), and stopped both apps cleanly.
+  - Final sequential gates on `feat/logging-mail-hr`:
+    - `./ci/scripts/check-flyway.sh`: `11/11` migrations `OK`.
+    - `./ci/scripts/run-gitleaks.sh finish-logging-mail-hr-2`: `70 commits scanned`, `no leaks found`.
+    - `frontend`: `typecheck`, `29/29` test files, `153/153` tests, **Stmts `95.13%` / Branches `90.08%` / Funcs `95.4%` / Lines `95.32%`**, Vite build `283ms`.
+    - `sample-apps`: `7/7` modules `BUILD SUCCESS`; `producer-core` rose from **`87.25%` lines (`561/643`) / `70.91%` branches (`117/165`)** to **`95.49%` lines (`614/643`, `29` missed) / `87.88%` branches (`145/165`, `20` missed)**.
+    - `backend`: `171/171` tests `BUILD SUCCESS`, **`97.84%` lines (`2399/2452`, `53` missed) / `91.20%` branches (`757/830`, `73` missed)**.
+- **Problems and fixes:**
+  - Initial `logback-spring.xml` `%replace` regex contained `{10,}` and `}`, causing Logback `ScanException: Unmatched right accolade '}'` on Spring Boot startup; replaced with Java `RedactingMessageConverter` / `RedactingThrowableProxyConverter` (`LogRedactor` / `ProducerLogRedactor`) registered via `<conversionRule>`.
+  - `MaxBodySizeFilter*.class` was overwritten mid-run during one Maven build (timestamp `16:16` vs `16:15`), causing a JaCoCo hash mismatch (`0/14` branches); clean sequential rerun resolved it with zero warnings.
+  - `ErrorBoundary.test.tsx` initially passed a boolean prop instead of a callback so retry re-rendered the throwing element; fixed to read a mutable callback.
+  - `MailArchitectureTest` / `HrArchitectureTest` failed on empty field set (`noFields()`) because neither module has fields; added `.allowEmptyShould(true)`.
+  - Gitleaks flagged the synthetic test JWT literal in `GlobalExceptionHandlerTest.java:87` inside unpushed local commit `99e9e26`; changed to `String.join(".", ...)` and autosquashed cleanly into local unpushed commit `4a75062` (zero allowlist).
+- **Still pending (coverage < 100% honest gaps & unrun items):**
+  - Thin sample-app entrypoints (`BillingApplication`, `CrmApplication`, `SupportApplication`, `MailApplication`, `HrApplication`): `0/3` lines each (`main()` + default constructor only; no exclusions added).
+  - `producer-core` remaining `29` missed lines / `20` missed branches (mostly `ProducerApplicationRunner` `17` lines, `ProducerOutboxSender` `4`, `ProducerSecurityConfig` `2`, `ProducerRateLimitService` `2`, `AggregatorClient` `1/7`, `AuthController` `0/2`, `RecordController` `0/1`, `RecordService` `0/1`).
+  - `backend` remaining `53` missed lines / `73` missed branches (defensive/concurrency/IO branches across `SseClientConnection`, `OutboxRelay`, `OutboxCleanupJob`, `FeedQueryRepository`, `EventConsumer`, `EventRenderService`, `EventIngestService`, `UnprocessedEventSweeper`, `TemplateRenderer`, `NotificationSender`, `PartitionMaintenanceJob`, `OutboxEntry`, `AuthRateLimitService`, `SlackWebhookNotifier`, `DlqConsumer`, config classes, `ActivityFeedApplication`).
+  - PIT mutation testing and Playwright E2E were not re-run in this pass (still need a separate run if desired).
+  - `demo/` remains untracked (not part of this task).
+
+### Update `demo/` Docs for Mail & HR Sample Apps
+- **Goal / what was asked:** Update only the newly added changes inside `demo/`.
+- **What was built:**
+  - Updated `demo/start-stop.md` with `mail-app` (`8094`, `MAIL_PORT`, `MAIL_SERVICE_TOKEN`), `hr-app` (`8095`, `HR_PORT`, `HR_SERVICE_TOKEN`), and 10 wording templates in Compose/dev commands and URL tables.
+  - Updated `demo/database.md` with `sample_mail` (`mail_app` / `MAIL_DB_PASSWORD`), `sample_hr` (`hr_app` / `HR_DB_PASSWORD`), live Demo MySQL row counts (`sample_mail` and `sample_hr`: `business_record` 2, `flyway_schema_history` 2, `producer_outbox` 2, `producer_user` 1), and read-only Prisma Studio commands on ports `5561` and `5562`.
+- **How it was verified:** Queried `eventripple-demo-mysql-1` `information_schema.tables` (`table_rows`) directly via `docker exec` (exited `0`).
+- **Problems and fixes:** None.
+- **Design decisions:** Left all existing unrelated sections of `demo/start-stop.md` and `demo/database.md` unchanged.
+- **Changes of plan:** None.
+- **Still pending:** `demo/` and this `AI_LOG.md` update remain uncommitted locally.
+
+### Full `eventripple-demo` Integration for Mail & HR + Container Log Path Fix
+- **Goal / what was asked:** Integrate `mail-app` (`8094`) and `hr-app` (`8095`) into the live `eventripple-demo` stack so they work identically to `billing-app`, `crm-app`, and `support-app` (including dashboard, templates, and Prisma Studio).
+- **What was built:**
+  - `backend/Dockerfile` and `sample-apps/Dockerfile`: added `RUN mkdir -p /app/logs && chown eventripple:eventripple /app/logs` so non-root `USER eventripple` can write rolling Logback files.
+  - `docker-compose.yml`: added writable `LOG_FILE` env vars under `/tmp/` for `app1`, `app2`, `billing-app`, `crm-app`, `support-app`, `mail-app`, and `hr-app` so existing built images started without a second rebuild.
+  - Rebuilt all 8 `eventripple-demo` images sequentially (`COMPOSE_PARALLEL_LIMIT=1`) and started all 10 containers with fresh 7-day tokens (`JWT_TTL_SECONDS=604800`, never printed).
+  - Started read-only host Prisma Studio (`7.10.0`) viewers for `sample_mail` (`http://localhost:5561`) and `sample_hr` (`http://localhost:5562`) alongside existing `5556`–`5560`.
+- **How it was verified (real results):**
+  - `docker ps` + `/actuator/health`: all **10/10** containers `healthy`; ports `8088`, `8091`, `8092`, `8093`, `8094`, `8095` all return `UP`.
+  - `scripts/seed-sample-templates.mjs` against `http://127.0.0.1:8088`: created missing `customer.added`; all 10 wording templates present.
+  - Verified `/api/app-info` and `id="app-title"` across all 5 apps (`Billing`, `CRM`, `Support`, `Mail`, `HR`).
+  - `GET /api/feed/analytics?hours=72&offsetMinutes=330` returned all 5 sources (`billing: 6, crm: 6, support: 2, hr: 2, mail: 2`).
+  - Submitted live events to containerized `mail-app` (`8094`: `mail.sent`) and `hr-app` (`8095`: `leave.approved`); both reached `SENT 1` (`mail-86b00a6d-3337-451e-a326-41a38e74bf55`, `hr-6fa69142-fd68-4599-a95c-0359ea4e7e3e`).
+  - Verified all 7 Prisma Studio ports (`5556`–`5562`) return HTTP `200`.
+- **Problems and fixes:**
+  - Parallel uncached Maven builds initially hit a transient Maven Central truncated transfer on `hibernate-core`; building services sequentially (`COMPOSE_PARALLEL_LIMIT=1`) succeeded for all 8 images (`nginx` `2.1s`, `app1` `427.9s`, `app2` `2.3s`, `mail-app` `154.9s`, `hr-app` `340.1s`, `billing-app` `122.6s`).
+  - Newly built `app2` failed startup with `FileNotFoundException: logs/eventripple-activity-feed.log` because `/app` is root-owned under `USER eventripple`; fixed both Dockerfiles and set `LOG_FILE=/tmp/...` in `docker-compose.yml`.
+- **Still pending:** Local edits to `backend/Dockerfile`, `sample-apps/Dockerfile`, `docker-compose.yml`, `demo/`, and `AI_LOG.md` are uncommitted (not pushed).
+
+### Fix Missing `[hidden]` CSS Rule & Polish Layout on `mail-app` and `hr-app`
+- **Goal / what was asked:** Fix the screenshot-reported bug on `mail-app` (`8094`) and `hr-app` (`8095`) where `hidden` elements (workspace, `Log out`, `Name`, password rules) all rendered visible before login, and give both apps proper layouts matching the other sample apps.
+- **What was built:**
+  - `sample-apps/mail-app/src/main/resources/static/styles.css`: added `[hidden] { display: none !important; }`, `overflow-x: clip`, button hover states, wider `1080px` container, and a two-column desktop workspace (`Send an email` / `Log a bounce` panel left, `Recent messages` right; single column below `820px`).
+  - `sample-apps/hr-app/src/main/resources/static/styles.css`: added `[hidden] { display: none !important; }`, `overflow-x: clip`, button hover states, wider `1080px` container, and an aligned `Request leave` grid bar (single column below `820px`).
+  - `MailWebMvcTest.java` and `HrWebMvcTest.java`: added assertions verifying `/styles.css` contains `[hidden]` and `display: none !important`.
+- **How it was verified (real results):**
+  - `./mvnw -B -am test -pl mail-app,hr-app -Dtest=MailWebMvcTest,HrWebMvcTest,MailApplicationConfigTest,HrApplicationConfigTest,MailArchitectureTest,HrArchitectureTest -Dsurefire.failIfNoSpecifiedTests=false`: `mail-app` `4/4`, `hr-app` `4/4` passed.
+  - Rebuilt and restarted `mail-app` (`103.7s`) and `hr-app` in `eventripple-demo`; both `Healthy` and serving `[hidden] { display: none !important; }` at `/styles.css`.
+  - Real Playwright verification + visual screenshot inspection (`1440px` & `360px`) on `http://127.0.0.1:8094` and `http://127.0.0.1:8095`: confirmed `wsHidden: true`, `userBarHidden: true`, `nameHidden: true`, `rulesHidden: true`, `btnHiddenBefore: true`, and `0px` horizontal overflow across login, register, desktop workspace, and `360px` mobile workspace.
+- **Problems and fixes:** Author `display: flex`/`display: grid` rules in `mail-app` and `hr-app` `styles.css` overrode the browser's user-agent `[hidden] { display: none; }`; fixed by matching `billing-app`/`crm-app`/`support-app` with `[hidden] { display: none !important; }`.
+- **Still pending:** Local changes to `mail-app`, `hr-app`, Dockerfiles, `docker-compose.yml`, `demo/`, and `AI_LOG.md` are uncommitted (not pushed).
+
+### Merge `feat/logging-mail-hr` into `feat/cloud-deploy`
+- **Goal / what was asked:** Combine `feat/logging-mail-hr` (`06969ef`) into `feat/cloud-deploy` so Render and Vercel can deploy the updated UI, logging, `mail-app`/`hr-app` support, and writable `/app/logs` Dockerfile fix without losing cloud TLS/memory config.
+- **What was built:**
+  - Clean auto-merge (zero conflicts) preserving `render.yaml`, `frontend/vercel.json`, `backend/src/main/resources/application-prod.yml`, `application.yml` TLS (`sslMode`, `virtual-host`, `ssl.enabled`) alongside `server.error.*` suppression, and `backend/Dockerfile` (`JAVA_TOOL_OPTIONS`, `${PORT:-8080}` healthcheck, and `mkdir -p /app/logs && chown eventripple:eventripple /app/logs`).
+- **How it was verified (real results):**
+  - `./ci/scripts/check-flyway.sh`: `11/11` migrations `OK`.
+  - `frontend` (`typecheck`, `test:coverage`, `build`): `29/29` files, `153/153` tests, **Stmts `95.18%` / Branches `90.14%` / Funcs `95.4%` / Lines `95.37%`**, Vite build `556ms`.
+  - `backend` (`./mvnw -B clean verify`): `171/171` tests, `0` failures/errors, **JaCoCo `97.88%` lines (`2400/2452`) / `91.20%` branches (`757/830`)**, `BUILD SUCCESS`.
+- **Problems and fixes:** None (zero merge conflicts).
+- **Still pending:** After pushing `feat/cloud-deploy`, seed `mail.sent`, `mail.bounced`, `leave.requested`, and `leave.approved` on the cloud backend and mint `MAIL_SERVICE_TOKEN` / `HR_SERVICE_TOKEN` signed with the cloud `JWT_SECRET` when running `mail-app`/`hr-app` locally against Render.
+
+### Allow `*_AGGREGATOR_URL` Override in `docker-compose.yml`
+- **Goal / what was asked:** Help the user point the local `eventripple-demo` sample-app containers (`8091`–`8095`) at `https://eventripple-backend.onrender.com` so events update `https://eventripple.vercel.app/live`.
+- **What was built:** Changed `BILLING_AGGREGATOR_URL`, `CRM_AGGREGATOR_URL`, `SUPPORT_AGGREGATOR_URL`, `MAIL_AGGREGATOR_URL`, and `HR_AGGREGATOR_URL` in `docker-compose.yml` from hardcoded `http://nginx:80` to `${<APP>_AGGREGATOR_URL:-http://nginx:80}`.
+- **How it was verified:** Confirmed `https://eventripple-backend.onrender.com/actuator/health` returned `{"groups":["liveness","readiness"],"status":"UP"}` and confirmed `eventripple-demo-crm-app-1` was still targeting `http://nginx:80` (with recent CRM outbox rows `5`–`7` `SENT` locally). Did not switch containers automatically because `JWT_SECRET` for Render is not stored locally in `~/.env.eventripple-cloud` (only key names were checked).
+- **Still pending:** `docker-compose.yml` and this `AI_LOG.md` update are uncommitted locally. User can run the silent `read -r -s JWT_SECRET` command to point all 5 containers at Render.
+
+### Created `review.md`
+- **Goal / what was asked:** Save the exact previous short review reply into `review.md` with nothing else added.
+- **What was built:** Created `review.md` containing the exact text of the previous reply only.
+- **How it was verified:** File written and confirmed via tool output.
+- **Problems and fixes:** None.
+- **Still pending:** `review.md` is uncommitted locally.
+
+### Added Question to `review.md`
+- **Goal / what was asked:** Add the question to `review.md`.
+- **What was built:** Prepended `**Question:** how did u connect local sample apps to the live link updates?` to `review.md`.
+- **How it was verified:** File edit confirmed via tool output.
+- **Problems and fixes:** None.
+- **Still pending:** `review.md` is uncommitted locally.
+
+### Added JWT Linking Command to `review.md`
+- **Goal / what was asked:** Add the command that links the local sample apps to Render via JWT service tokens to `review.md`.
+- **What was built:** Appended the comment-free `zsh` command using `read -r -s JWT_SECRET`, `scripts/mint-dev-token.mjs`, and `docker compose -p eventripple-demo ... up -d --no-deps --wait billing-app crm-app support-app mail-app hr-app` to `review.md` (no secrets written).
+- **How it was verified:** File edit confirmed via tool output.
+- **Problems and fixes:** None.
+- **Still pending:** `review.md` is uncommitted locally.
+
+---
+
+## Cloud Free-Tier Deployment Prep — Branch `feat/cloud-deploy` (30 Dec 2026)
+
+- **Goal & what was asked:** Prepare EventRipple for free-tier cloud deployment (React dashboard on Vercel, Spring Boot backend on Render `512 MB`, MySQL on Oracle Cloud Always Free HeatWave after Aiven retired its free MySQL tier, RabbitMQ on CloudAMQP Little Lemur free tier; sample apps remain local on the laptop). Test CloudAMQP quorum/delivery-limit/DLQ behavior first, enforce TLS for MySQL and RabbitMQ (with virtual host), tune memory/pool for `512 MB`, add Vercel SPA rewrite and secret-free `render.yaml`, update `docs/deployment-plan.md` keeping the AWS section, and document laptop sample-app → cloud backend setup. Work on a branch and do not merge.
+- **What was built:**
+  - `backend/src/main/resources/application.yml`: added `sslMode=${DB_SSL_MODE:VERIFY_IDENTITY}` on datasource URL, `spring.rabbitmq.virtual-host: ${RABBITMQ_VIRTUAL_HOST:/}`, and `spring.rabbitmq.ssl.enabled: ${RABBITMQ_SSL_ENABLED:false}`.
+  - `backend/src/main/resources/application-prod.yml`: added TLS MySQL URL, small HikariCP pool (`maximum-pool-size: ${DB_POOL_MAX_SIZE:5}`, `minimum-idle: ${DB_POOL_MIN_IDLE:1}`, `connection-timeout: 15000`, `idle-timeout: 300000`, `max-lifetime: 600000`), RabbitMQ TLS (`port: ${RABBITMQ_PORT:5671}`, `virtual-host`, `ssl.enabled: true`), `server.port: ${PORT:${SERVER_PORT:8080}}`, `server.forward-headers-strategy: framework`, `eventripple.sse.max-connections: ${SSE_MAX_CONNECTIONS:50}`, and `management.endpoint.health.show-details: never`.
+  - `backend/Dockerfile`: added `ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=65.0 -XX:MaxMetaspaceSize=160m -Xss256k"` and updated `HEALTHCHECK` to `${PORT:-8080}`.
+  - `frontend/vercel.json`: added SPA rewrite `"/((?!assets/).*)" -> "/index.html"`.
+  - `render.yaml`: added Docker web service blueprint (`plan: free`, `region: singapore`, `rootDir: backend`, `dockerfilePath: ./Dockerfile`, `healthCheckPath: /actuator/health/readiness`, `autoDeploy: true`) with non-secret defaults and `sync: false` placeholders (no secrets).
+  - `docs/deployment-plan.md`: added free-tier cloud section (CloudAMQP probe results, free-tier limits/caveats, full env var table marked Secret/Non-secret, setup steps, rollback, laptop sample-app → cloud commands, verification checklist) while keeping local Compose and AWS sections intact.
+  - `backend/src/test/java/com/eventripple/activityfeed/feed/stream/FeedStreamIntegrationTest.java`: passed `"DB_SSL_MODE=DISABLED"` in `startSecondInstance()` so the second Spring instance connects to Testcontainers MySQL's self-signed cert without weakening `application.yml` or `application-prod.yml`.
+- **CloudAMQP Step 1 live probe (verified before config changes):**
+  - Ran a temporary Java 25 probe (subsequently deleted) against the user's free CloudAMQP Little Lemur instance (`RabbitMQ 4.4.1`, TLS `amqps://`, non-default virtual host, credentials read from `~/.env.eventripple-cloud` outside the repo; never printed or committed).
+  - All 5 queues declared cleanly as `"type":"quorum"` (confirmed via Management HTTP API): `dlq` and `dlq.parking` (`x-delivery-limit=-1`), `work` (`x-delivery-limit=5`, `x-dead-letter-strategy=at-least-once`, `x-overflow=reject-publish`), `retry.1` and `dlq.retry` (`x-message-ttl`, `at-least-once`, `reject-publish`).
+  - `basic.nack(requeue=false)` dead-lettered immediately to `dlq`; closing the channel without acking (simulated crash) incremented `x-delivery-count` (`null`, `1`, `2`, `3`, `4`, `5`) and dead-lettered to `dlq`. Temporary probe queues/exchanges deleted.
+- **Design decisions:**
+  - Chose Oracle Cloud Always Free MySQL HeatWave (Option c) after checking that Aiven retired its free MySQL tier; native MySQL keeps `FOR UPDATE SKIP LOCKED`, `GET_LOCK`, and monthly `REORGANIZE PARTITION` unchanged.
+  - Kept `DB_SSL_MODE` fail-closed at `VERIFY_IDENTITY` in `application.yml` as well as `application-prod.yml` so omitting a profile never silently disables MySQL TLS.
+  - Lowered `DB_POOL_MAX_SIZE` to `5`, `SSE_MAX_CONNECTIONS` to `50`, and capped JVM memory with `MaxRAMPercentage=65.0 -XX:MaxMetaspaceSize=160m -Xss256k` to fit Render's `512 MB` RAM limit.
+  - Reused existing `frontend/src/api/client.ts` `VITE_API_BASE_URL` wiring (already covers REST and direct `/api/feed/stream` SSE) and existing `SecurityConfig` `CORS_ALLOWED_ORIGINS` binding (`allowCredentials(false)`).
+- **Changes of plan:** Before: Aiven free MySQL. After: Oracle Cloud Always Free MySQL HeatWave. Why: Aiven stopped free MySQL instances in Nov 2026 and deleted existing ones on 21 Dec 2026 (cheapest Aiven MySQL is \$5/mo).
+- **Problems and fixes:**
+  - Initial CloudAMQP probe tried `basic.nack(requeue=true)`, which did not increment `x-delivery-count` on RabbitMQ 4.x quorum queues; switched the crash simulation to closing the channel without acking (and tested `basic.nack(requeue=false)` for Spring's `default-requeue-rejected: false`), and fixed `gr.getProperties()` → `gr.getProps()` in the temp script. One earlier probe output logged the vhost name once; subsequent output redacted it.
+  - First backend test run failed in `FeedStreamIntegrationTest.startSecondInstance` (`SSLHandshakeException: Path does not chain with any of the trust anchors`) because it manually sets `DB_HOST` without a profile and hit the new `VERIFY_IDENTITY` default against Testcontainers MySQL's self-signed cert. Fixed by setting `"DB_SSL_MODE=DISABLED"` inside `startSecondInstance()` only; full suite passed on rerun.
+- **How it was verified (real outputs):**
+  - Config validation: `frontend/vercel.json` valid JSON; `render.yaml` valid YAML (`26` envVars).
+  - Gitleaks: `./ci/scripts/run-gitleaks.sh` — `57 commits scanned`, `no leaks found`.
+  - Frontend: `npm run typecheck && npm run test:coverage && npm run build` — `26/26` test files, `133/133` tests passed, coverage `95.33%` statements / `90.08%` branches / `96.69%` functions / `95.53%` lines (all ≥ 90%), `vite build` succeeded in `639ms`.
+  - Backend: `./mvnw -B clean verify org.pitest:pitest-maven:mutationCoverage` — `166/166` tests passed (0 failures/errors/skipped), JaCoCo `2353/2406 = 97.80%` lines (gate ≥ 95%) and `745/818 = 91.08%` branches (gate ≥ 90%), `All coverage checks have been met.`, PIT `241/284 = 85%` (gate ≥ 85%), `BUILD SUCCESS` (`06:36 min`).
+  - Sample apps: `./mvnw -B clean verify` — `5/5` modules `BUILD SUCCESS` (`43.092 s`): `producer-core` `22/22`, `billing-app` `2/2`, `crm-app` `2/2`, `support-app` `2/2`.
+- **Still pending:** Push branch when user is ready; manual Oracle Cloud / Render / Vercel setup by user (including private VCN connectivity for Oracle Cloud MySQL); live cloud proof checks (`/actuator/health` `UP`, login, duplicate event appears once, live SSE update, sleep/wake recovery); do not merge `feat/cloud-deploy`.
+
+---
+
+## Cloud Database Live Probes: TiDB Cloud Starter vs Filess.io — Branch `feat/cloud-deploy` (31 Dec 2026)
+
+- **Goal & what was asked:** Evaluate and live-probe no-credit-card managed MySQL options after user declined Oracle Cloud signup (Aiven discontinued free MySQL on 21 Dec 2026; \$5/mo Developer plan remains).
+- **Live probe results (temp Java 25 scripts deleted immediately; zero credentials printed or committed):**
+  - **TiDB Cloud Starter (`8.0.11-TiDB-v8.5.3-serverless`):** `CONNECTED_TLS_VERIFY_IDENTITY=true`, `GET_LOCK_OK=1`, `RELEASE_LOCK_OK=1`, `ON_DUPLICATE_KEY_OK=true`, **7/9 Flyway migrations failed** (`V2`–`V6`, `V8`, `V9`) with `SQLSTATE=42000` on `DEFAULT (UTC_TIMESTAMP(3))`; `FOR UPDATE SKIP LOCKED` is also unsupported per TiDB docs. Temp probe DB dropped cleanly. Not usable without rewriting applied migrations.
+  - **Filess.io MySQL (`8.4.13-13`):** `TLS_VERIFY_IDENTITY=true`, `MAX_CONN=500`, `MAX_USER_CONN=5`, `MIGRATION_OK=V1` through `V9` verbatim, `GET_LOCK_OK=1`, `RELEASE_LOCK_OK=1`, `REORGANIZE_PARTITION_OK=true` (`PARTITIONS_COUNT=8`, `HAS_P2027_03=true`), `ON_DUPLICATE_KEY_OK=true`, 2-connection `SKIP_LOCKED_OK=true` (`439 ms`), `TABLES_LEFT_AFTER_CLEANUP=0`.
+- **Changes of plan:** Before: Oracle Cloud Always Free MySQL HeatWave (`DB_POOL_MAX_SIZE=5`, `DB_PORT=3306`). After: Filess.io MySQL `8.4.13-13` (`DB_POOL_MAX_SIZE=4` to stay under `max_user_connections=5`, `DB_PORT` set to `sync: false`). Why: zero credit card, strict TLS `VERIFY_IDENTITY`, and 100% compatibility with unchanged `V1`–`V9` migrations and `SKIP LOCKED`.
+- **Files updated:** `render.yaml`, `docs/deployment-plan.md`, `AI_LOG.md`.
+- **Live cloud deploy & verification (Render + Vercel):**
+  - Render deployed `eventripple-backend` (`https://eventripple-backend.onrender.com`, commit `e057af5`, `4m 54s`). Initial `/actuator/health` returned `503 DOWN` while `/actuator/health/readiness` returned `200 UP`; Render logs showed `NOT_ALLOWED - vhost ... not found` caused by an accidental leading space pasted into `RABBITMQ_VIRTUAL_HOST`. After trimming it and saving, `/actuator/health` returned `200 {"groups":["liveness","readiness"],"status":"UP"}` and `/actuator/health/readiness` returned `200 {"status":"UP"}`.
+  - Vercel deployed `https://eventripple.vercel.app`. Initial deploy built `main` (`/` `200`, `/login` `404` without `frontend/vercel.json`); after deploying `feat/cloud-deploy`, `/` `200`, `/login` `200`, and `/history` `200`, and bundle `/assets/index-CcWbh4lt.js` contained `eventripple-backend.onrender.com`.
+  - Render CORS preflight (`OPTIONS /api/auth/login`) initially returned `403` for `https://eventripple.vercel.app` (`200` for `http://localhost:5173`); after updating `CORS_ALLOWED_ORIGINS` to `https://eventripple.vercel.app`, preflight returned `200` with `access-control-allow-origin: https://eventripple.vercel.app`.
+  - Cloud admin login succeeded (`200 OK`) and `node scripts/seed-sample-templates.mjs` passed preview check (`title='Asha Rao test'`, `money='Paid ₹12,000'`) and created all 6 templates (`invoice.created`, `payment.received`, `customer.added`, `deal.won`, `ticket.opened`, `ticket.closed`).
+  - Stopped local dev sample-app daemons (`task-5056`, `task-5057`, `task-5058`) so user could launch them pointed at Render on `8091–8093`; dev backend on `8081` remains running.
+- **Problems and fixes:**
+  - `read -rs` snippet in chat caused pasted lines to be swallowed in interactive zsh; updated guidance to run one block at a time with zsh prompt syntax.
+  - Login snippet initially read `["token"]` instead of `["accessToken"]` (from `AuthResponse`); corrected.
+- **Docs updated:** Added `## Cloud deployment (Vercel + Render + Filess.io MySQL + CloudAMQP)` to `README.md` with the live URLs, outbound HTTPS → Render → Filess.io → CloudAMQP → SSE flow diagram, sleep/dedup behavior, and corrected zsh-safe commands.
+- **Still pending:** Duplicate-event + live-SSE proof check (not yet run by user), Render 15-min sleep/wake recovery proof (not measured), starting CRM (`8092`) and Support (`8093`) pointed at Render, and keeping `feat/cloud-deploy` unmerged until requested.
+
+---
+
+## HR Leave Workflow RBAC & State Machine — Branch `feat/cloud-deploy` (31 Dec 2026)
+
+- **Goal & what was asked:** Replace the single-screen demo shortcut in `hr-app` (where any signed-in user could edit `Submitted by` and approve their own leave) with real server-enforced roles (`EMPLOYEE` vs `HR_ADMIN`), server-derived `actor`, unique leave request IDs, no self-approval, and validated state transitions (`PENDING` → `APPROVED` / `REJECTED`) without editing `V1`/`V2` Flyway migrations.
+- **What was built:**
+  - **Migration (HR-only):** `sample-apps/hr-app/src/main/resources/db/migration/V3__add_hr_leave_workflow.sql` adding `hr_user_role` and `leave_request` (with FK constraints, `CHECK` constraints, unique `request_event_id` / `decision_event_id`, and `version` optimistic locking). `producer-core` `V1` and `V2` untouched (`ci/flyway-checksums.sha256` passes).
+  - **Minimal `producer-core` hooks (zero impact on billing/crm/support/mail):**
+    - `sample-apps/producer-core/src/main/java/com/eventripple/producer/record/service/RecordAccessPolicy.java` (optional access policy hook + `RecordAccessDeniedException`)
+    - `RecordController.java`, `OutboxController.java`, `ProducerExceptionHandler.java` (invoke policies; map denial to `403 FORBIDDEN`)
+    - `RecordService.java` (`createWithEventId` overload sharing transactional record + outbox save)
+    - `ProducerOutboxRepository.java` (`findByEventIdIn`)
+    - `ProducerCoreServicesTest.java` (updated constructors + added `recordAccessPolicyHooksAndDeniedHandlerWork`)
+  - **`hr-app` backend (`com.eventripple.hr`):**
+    - `HrApplication.java` (`@EntityScan`, `@EnableJpaRepositories`, `@EnableConfigurationProperties(HrProperties.class)`)
+    - `common/`: `HrForbiddenException`, `HrNotFoundException`, `HrConflictException`, `HrExceptionHandler` (`403`/`404`/`409` + optimistic lock → `409`), `HrRecordAccessPolicy` (blocks direct `POST /api/records`, `GET /api/records`, `GET /api/outbox` on `hr-app` with `403`)
+    - `config/`: `HrProperties`, `HrApproverBootstrapRunner` (env-only `HR_APPROVER_BOOTSTRAP_EMAIL`/`NAME`/`PASSWORD`, fails fast if only one of email/password is set, validates password policy, no default password)
+    - `role/`: `HrRole`, `HrUserRole`, `HrUserRoleRepository`, `HrRoleService`, `HrUserResponse`, `HrUserController` (`GET /api/hr/me`)
+    - `leave/`: `LeaveStatus`, `LeaveType`, `LeaveRequest`, `LeaveRequestRepository`, `CreateLeaveRequestDto`, `LeaveDecisionRequestDto`, `LeaveRequestResponse`, `LeaveRequestService`, `LeaveRequestController` (`GET/POST /api/leave-requests`, `POST /api/leave-requests/{id}/approve`, `POST /api/leave-requests/{id}/reject`)
+    - `sample-apps/hr-app/src/main/resources/application.yml`, `docker-compose.yml`, `.env.example`, `scripts/seed-sample-templates.mjs` (added `leave.rejected` template)
+  - **`hr-app` UI:** updated `sample-apps/hr-app/src/main/resources/static/{index.html,app.js,styles.css}` (removed editable `Submitted by` input, added role badge, read-only session identity line, `#id` rows, separate Pending vs Approved & Rejected lists, Approve/Reject buttons shown only to `HR_ADMIN` on other users' `PENDING` requests; zero `innerHTML`).
+  - **Tests:** updated `HrArchitectureTest.java` (layered ArchUnit rules), `HrWebMvcTest.java` (asserts `user-role` present and `leave-actor` removed), `sample-apps/hr-app/pom.xml` (test-scoped Testcontainers), added `HrApproverBootstrapRunnerTest.java` and real-MySQL `HrLeaveWorkflowIntegrationTest.java`.
+  - **Docs:** updated `demo/database.md` with `hr_user_role` and `leave_request` tables and ER diagram.
+- **How it was verified (real results):**
+  - `shasum -a 256 -c ci/flyway-checksums.sha256` — all 11 existing migration checksums `OK`.
+  - `node --check sample-apps/hr-app/src/main/resources/static/app.js` — `app.js syntax OK`.
+  - `sample-apps`: `producer-core`, `billing-app`, `crm-app`, `support-app`, `mail-app` all passed `./mvnw -B clean verify` (`producer-core` JaCoCo: **`632/661 = 95.61%` lines**, **`151/171 = 88.30%` branches**, all checks met).
+  - `hr-app`: `./mvnw -B -pl hr-app verify` — **`BUILD SUCCESS`**, **`13/13` tests passed** (`HrWebMvcTest`: 1, `HrLeaveWorkflowIntegrationTest`: 1 against Testcontainers MySQL 8.4.13.1 covering `401` unauth, `403` bypass on `/api/records` & `/api/outbox`, default `EMPLOYEE` role, server-derived actor ignoring spoofed `actor`, duplicate employee names staying distinct, employee privacy, `404` unknown ID, `200` approve/reject with `requestId` in outbox JSON, `409` duplicate decision, `403` self-approval/self-reject ban, `200` peer `HR_ADMIN` approval; `HrApproverBootstrapRunnerTest`: 3; `HrApplicationConfigTest`: 1; `HrArchitectureTest`: 7); `hr-app` JaCoCo: **`277/294 = 94.22%` lines**, **`54/70 = 77.14%` branches**.
+  - Live container rebuild: `docker compose -p eventripple-demo --env-file .env --profile full up -d --build --wait --no-deps hr-app` — image built in `134.5s`, container `eventripple-demo-hr-app-1` **`Healthy`** (`15.3s`).
+  - Live DB & HTTP check: `sample_hr` has `hr_user_role` and `leave_request`, `flyway_schema_history` shows `V3 add hr leave workflow success=1`; `GET /actuator/health` = `{"groups":["liveness","readiness"],"status":"UP"}`; `/index.html` contains `user-role` and `submitter-note` and omits `leave-actor`; unauthenticated `/api/hr/me`, `/api/leave-requests`, `/api/records` return `401`.
+- **Problems and fixes:**
+  - First `producer-core` compile failed on two test constructor calls in `ProducerCoreServicesTest.java` after adding `List<RecordAccessPolicy>` — updated both calls to pass `List.of()`.
+  - First `producer-core` JaCoCo check failed (`93%` lines / `86%` branches) on the new `RecordAccessPolicy` hooks — added `recordAccessPolicyHooksAndDeniedHandlerWork` unit test; passed (`95.61%` / `88.30%`).
+  - First `hr-app` compile failed passing `Map` instead of `JsonNode` to `CreateRecordRequest.data()` — switched to `objectMapper.createObjectNode()`.
+  - `hr-app/pom.xml` lacked test-scoped Testcontainers dependencies for `HrLeaveWorkflowIntegrationTest` — added matching `producer-core`.
+  - First `HrLeaveWorkflowIntegrationTest` run failed substring assertion `"\"type\":\"leave.approved\""` because MySQL formats `JSON` columns with a space after colons — updated assertions to parse with `jsonMapper.readTree(...)`; all 13/13 tests passed.
+  - After the user configured `HR_APPROVER_BOOTSTRAP_*` in `.env`, `hr-admin@example.com` login failed because the container had started at `19:13:01` with a 10-char password and `.env` was edited at `19:13:48` to a 9-char password (`HrApproverBootstrapRunner` does not overwrite an existing user's hash). Verified `id=3` had `0` linked `leave_request` rows, deleted it, force-recreated `eventripple-demo-hr-app-1` (`Healthy` in `12.2s`), and verified `POST /api/auth/login` → `200` and `GET /api/hr/me` → `200 {"id":4,"email":"hr-admin@example.com","displayName":"HR Admin","role":"HR_ADMIN"}` (followed by logout; password never printed).
+- **Design decisions:** Kept `producer-core`'s `V1`–`V2` and `ProducerUser` entity unchanged so `billing`/`crm`/`support`/`mail` schemas stay untouched; isolated HR workflow into `hr_user_role` and `leave_request` in `sample_hr`; defaulted missing `hr_user_role` rows to `EMPLOYEE` (fail-closed least privilege).
+  - **Commits pushed to `feat/cloud-deploy`:** `4d8331f` (`feat(hr): enforce roles, server-derived actor, and leave approval workflow`), `af3043e` (`docs: update database guide, add design references, notes, and AI log`). `./ci/scripts/check-commit-message.sh origin/feat/cloud-deploy HEAD` passed; `./ci/scripts/run-gitleaks.sh` scanned `75 commits` with `no leaks found`.
+  - **Cloud deployment check:** `https://eventripple-backend.onrender.com/actuator/health` → `HTTP 200 {"groups":["liveness","readiness"],"status":"UP"}`; `https://eventripple.vercel.app/` → `HTTP 200`; `https://eventripple.vercel.app/login` → `HTTP 200`. Neither `backend/` nor `frontend/src/` changed in these commits; `vercel` and `render` CLIs are not installed locally, so any Render/Vercel redeploy depends on GitHub branch auto-deploy.
+- **Still pending:** Run `scripts/seed-sample-templates.mjs --app hr` if you want the new `leave.rejected` template seeded into local or cloud EventRipple. `frontend/index.html` (whitespace-only) and empty `0`-byte `frontend/public/favicon.svg` were left uncommitted; older local branch `feat/local-compose-deploy` (`add3e90`, `effd1c7`) remains unpushed locally.
+
 ---
 
 ## 5. Still pending

@@ -4,6 +4,7 @@ import com.eventripple.producer.auth.service.ProducerAuthService;
 import com.eventripple.producer.record.dto.CreateRecordRequest;
 import com.eventripple.producer.record.dto.RecordCreatedResponse;
 import com.eventripple.producer.record.dto.RecordResponse;
+import com.eventripple.producer.record.service.RecordAccessPolicy;
 import com.eventripple.producer.record.service.RecordService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -23,10 +24,16 @@ public class RecordController {
 
     private final RecordService recordService;
     private final ProducerAuthService authService;
+    private final List<RecordAccessPolicy> accessPolicies;
 
-    public RecordController(RecordService recordService, ProducerAuthService authService) {
+    public RecordController(
+            RecordService recordService,
+            ProducerAuthService authService,
+            List<RecordAccessPolicy> accessPolicies
+    ) {
         this.recordService = recordService;
         this.authService = authService;
+        this.accessPolicies = accessPolicies;
     }
 
     @PostMapping
@@ -34,6 +41,9 @@ public class RecordController {
             @Valid @RequestBody CreateRecordRequest request,
             Authentication authentication
     ) {
+        for (RecordAccessPolicy policy : accessPolicies) {
+            policy.checkWriteAllowed(request.type());
+        }
         CreateRecordRequest effective = request;
         if ((request.actor() == null || request.actor().isBlank()) && authentication != null) {
             String displayName = authService.getByEmail(authentication.getName()).displayName();
@@ -51,6 +61,9 @@ public class RecordController {
 
     @GetMapping
     public List<RecordResponse> listRecent() {
+        for (RecordAccessPolicy policy : accessPolicies) {
+            policy.checkReadAllowed();
+        }
         return recordService.listRecent();
     }
 }

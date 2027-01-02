@@ -41,7 +41,7 @@ public class PartitionMaintenanceJob {
         try {
             ensureFuturePartitions();
         } catch (Exception ex) {
-            log.warn("Partition maintenance tick failed: {}", ex.getClass().getSimpleName());
+            log.warn("Partition maintenance tick failed", ex);
         }
     }
 

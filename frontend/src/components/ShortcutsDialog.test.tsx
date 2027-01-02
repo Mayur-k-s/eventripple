@@ -16,6 +16,9 @@ describe("ShortcutsDialog", () => {
     await user.click(screen.getByRole("dialog"));
     expect(onClose).not.toHaveBeenCalled();
 
+    await user.keyboard("a");
+    expect(onClose).not.toHaveBeenCalled();
+
     await user.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
 

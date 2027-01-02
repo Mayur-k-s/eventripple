@@ -50,13 +50,18 @@ public class RecordService {
 
     @Transactional
     public RecordCreatedResponse create(CreateRecordRequest request) {
+        String source = properties.getSource();
+        return createWithEventId(request, source + "-" + UUID.randomUUID());
+    }
+
+    @Transactional
+    public RecordCreatedResponse createWithEventId(CreateRecordRequest request, String eventId) {
         Instant now = Instant.now(clock).truncatedTo(ChronoUnit.MILLIS);
         Instant occurredAt = (request.occurredAt() == null || request.occurredAt().isBlank())
                 ? now
                 : OffsetDateTime.parse(request.occurredAt()).toInstant().truncatedTo(ChronoUnit.MILLIS);
 
         String source = properties.getSource();
-        String eventId = source + "-" + UUID.randomUUID();
         String dataJson = request.data() == null ? null : objectMapper.writeValueAsString(request.data());
 
         try (var _ = MDC.putCloseable("eventId", eventId)) {

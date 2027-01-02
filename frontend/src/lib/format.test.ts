@@ -81,13 +81,26 @@ describe("msUntilNextLocalMidnight", () => {
     expect(formatTime("not-a-date")).toBe("not-a-date");
     expect(formatShortTime("not-a-date")).toBe("not-a-date");
     expect(formatDayHeading("invalid-key", "2026-12-28")).toBe("invalid-key");
+    expect(formatDayHeading("2026-12-26", "bad-today")).toBe("Sat, 26 Dec");
     const groups = groupItemsByLocalDay(
       [
         { id: 1, occurredAt: "bad-iso" },
+        { id: 3, occurredAt: "also-bad" },
         { id: 2, occurredAt: localIso(2026, 12, 28, 10, 0) },
       ],
       "2026-12-28",
     );
-    expect(groups.map((g) => g.heading)).toEqual(["Today", "Unknown date"]);
+    expect(groups.map((g) => [g.heading, g.items.length])).toEqual([
+      ["Today", 1],
+      ["Unknown date", 2],
+    ]);
+    const reversed = groupItemsByLocalDay(
+      [
+        { id: 2, occurredAt: localIso(2026, 12, 28, 10, 0) },
+        { id: 1, occurredAt: "bad-iso" },
+      ],
+      "2026-12-28",
+    );
+    expect(reversed.map((g) => g.heading)).toEqual(["Today", "Unknown date"]);
   });
 });

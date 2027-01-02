@@ -67,18 +67,18 @@ test("failed events: member is denied; admin views reason/attempts and replays o
   await expect(row).toBeVisible();
   await expect(row).toContainText("Simulated E2E failure");
   await expect(row).toContainText("Attempts: 4");
-  await expect(row).toContainText("FAILED");
+  await expect(row).toContainText("Needs retry");
 
-  // Cancel confirmation leaves it FAILED.
-  await row.getByRole("button", { name: "Replay" }).click();
+  // Cancel confirmation leaves it Needs retry.
+  await row.getByRole("button", { name: "Try again" }).click();
   await row.getByRole("button", { name: "Cancel" }).click();
-  await expect(row).toContainText("FAILED");
+  await expect(row).toContainText("Needs retry");
 
-  // Confirm replay queues the event and transitions it to REPLAYED.
-  await row.getByRole("button", { name: "Replay" }).click();
-  await row.getByRole("button", { name: "Confirm replay" }).click();
-  await expect(page.getByText(`Replay queued for event #${accepted.eventId}.`)).toBeVisible();
-  await expect(row).toContainText("REPLAYED");
+  // Confirm replay queues the event and transitions it to Tried again.
+  await row.getByRole("button", { name: "Try again" }).click();
+  await row.getByRole("button", { name: "Confirm try again" }).click();
+  await expect(page.getByText(`Tried event #${accepted.eventId} again.`)).toBeVisible();
+  await expect(row).toContainText("Tried again");
 
   // Wait until the replayed event is processed exactly once into feed_item.
   await expect

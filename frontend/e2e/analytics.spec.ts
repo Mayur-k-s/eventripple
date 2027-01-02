@@ -10,7 +10,7 @@ import {
   userToken,
 } from "./helpers";
 
-test("analytics strip: displays trailing 24h counts by source on Live feed", async ({
+test("activity graph: displays today's events by app and table toggle on Live feed", async ({
   page,
   request,
 }) => {
@@ -30,7 +30,7 @@ test("analytics strip: displays trailing 24h counts by source on Live feed", asy
 
   await expect
     .poll(async () => {
-      const res = await request.get(`${BACKEND_URL}/api/feed/analytics?hours=24`, {
+      const res = await request.get(`${BACKEND_URL}/api/feed/analytics?hours=72`, {
         headers: { Authorization: `Bearer ${viewerTok}` },
       });
       if (!res.ok()) return false;
@@ -40,8 +40,10 @@ test("analytics strip: displays trailing 24h counts by source on Live feed", asy
     .toBe(true);
 
   await signInAsMemberUi(page, request);
-  const strip = page.getByRole("region", { name: "Last 24 hours" });
-  await expect(strip).toBeVisible();
-  await expect(strip).toContainText(source);
-  await expect(strip).toContainText(/event/);
+  const section = page.getByRole("region", { name: "Activity today" });
+  await expect(section).toBeVisible();
+  await expect(section.getByRole("group", { name: "Filter by app" })).toBeVisible();
+  await expect(section).toContainText(/events? today/i);
+  await section.getByRole("button", { name: "Show as table" }).click();
+  await expect(section.getByRole("table")).toBeVisible();
 });

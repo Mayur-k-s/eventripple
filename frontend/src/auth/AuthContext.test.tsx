@@ -109,4 +109,30 @@ describe("AuthContext", () => {
     expect(screen.getByTestId("subject")).toHaveTextContent("none");
     expect(screen.getByTestId("notice")).toHaveTextContent("Your session has expired.");
   });
+
+  it("handles malformed server tokens, non-ApiError rejections, and invalid useAuth", async () => {
+    vi.spyOn(apiClient, "login")
+      .mockResolvedValueOnce({
+        accessToken: "not-a-jwt",
+        expiresAt: new Date(futureExp(3600) * 1000).toISOString(),
+        user: { id: 1, email: "a@example.com", displayName: "A", role: "USER" },
+      })
+      .mockRejectedValueOnce(new Error("boom"));
+    vi.spyOn(apiClient, "register").mockRejectedValueOnce(new Error("boom"));
+
+    const user = userEvent.setup();
+    render(
+      <AuthProvider>
+        <Harness />
+      </AuthProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "login" }));
+    expect(screen.getByTestId("subject")).toHaveTextContent("none");
+    await user.click(screen.getByRole("button", { name: "login" }));
+    expect(screen.getByTestId("subject")).toHaveTextContent("none");
+    await user.click(screen.getByRole("button", { name: "register" }));
+    expect(screen.getByTestId("subject")).toHaveTextContent("none");
+
+    expect(() => render(<Harness />)).toThrow("useAuth must be used inside AuthProvider");
+  });
 });

@@ -16,13 +16,15 @@
     <version>0.0.1-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>sample-apps</name>
-    <description>EventRipple sample producer apps (billing, crm, support)</description>
+    <description>EventRipple sample producer apps (billing, crm, support, mail, hr)</description>
 
     <modules>
         <module>producer-core</module>
         <module>billing-app</module>
         <module>crm-app</module>
         <module>support-app</module>
+        <module>mail-app</module>
+        <module>hr-app</module>
     </modules>
 
     <properties>
@@ -73,6 +75,26 @@
                         <id>enforce-build-environment</id>
                         <goals>
                             <goal>enforce</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>0.8.16</version>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
                         </goals>
                     </execution>
                 </executions>

@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
@@ -23,6 +24,7 @@ public class FeedService {
 
     private static final int MAX_LIMIT = 100;
     private static final int MAX_ANALYTICS_HOURS = 168;
+    private static final int MAX_OFFSET_MINUTES = 840;
     private static final Duration WATERMARK_LAG = Duration.ofSeconds(5);
 
     private final FeedQueryRepository repository;
@@ -93,13 +95,19 @@ public class FeedService {
     }
 
     @Transactional(readOnly = true)
-    public FeedAnalyticsResponse getAnalytics(int hours) {
+    public FeedAnalyticsResponse getAnalytics(int hours, int offsetMinutes) {
         if (hours < 1 || hours > MAX_ANALYTICS_HOURS) {
             throw new IllegalArgumentException("hours must be between 1 and " + MAX_ANALYTICS_HOURS);
         }
-        Instant to = Instant.now(clock).truncatedTo(ChronoUnit.HOURS).plus(Duration.ofHours(1));
+        if (offsetMinutes < -MAX_OFFSET_MINUTES || offsetMinutes > MAX_OFFSET_MINUTES) {
+            throw new IllegalArgumentException(
+                    "offsetMinutes must be between -" + MAX_OFFSET_MINUTES + " and " + MAX_OFFSET_MINUTES
+            );
+        }
+        ZoneOffset offset = ZoneOffset.ofTotalSeconds(offsetMinutes * 60);
+        Instant to = Instant.now(clock).atOffset(offset).truncatedTo(ChronoUnit.HOURS).plusHours(1).toInstant();
         Instant from = to.minus(Duration.ofHours(hours));
-        List<FeedAnalyticsBucket> buckets = repository.findHourlyAnalytics(from, to);
+        List<FeedAnalyticsBucket> buckets = repository.findHourlyAnalytics(from, to, offsetMinutes);
         long total = buckets.stream().mapToLong(FeedAnalyticsBucket::count).sum();
         return new FeedAnalyticsResponse(hours, from, to, buckets, total);
     }

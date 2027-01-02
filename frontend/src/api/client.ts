@@ -199,11 +199,14 @@ export const apiClient = {
 
   getFeedAnalytics(
     token: string,
-    hours = 24,
+    hours = 72,
     signal?: AbortSignal,
+    offsetMinutes?: number,
   ): Promise<FeedAnalyticsResponse> {
+    const resolvedOffset =
+      offsetMinutes !== undefined ? offsetMinutes : -new Date().getTimezoneOffset();
     return requestJson<FeedAnalyticsResponse>(token, "/api/feed/analytics", {
-      params: { hours },
+      params: { hours, offsetMinutes: resolvedOffset },
       signal,
     });
   },

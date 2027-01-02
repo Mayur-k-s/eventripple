@@ -317,79 +317,66 @@ com.eventripple.activityfeed
 
 ## 10. UI design
 
-EventRipple uses a flat navy left rail, an off-white page, white work areas and teal used sparingly. The design rules are strict and apply to every screen, the Figma frames and the code.
+EventRipple uses a flat white page, Schibsted Grotesk throughout, a 64 px top navigation bar, ink text with hairline rules, and one stacked hourly graph on the Live feed. The three sample apps are separate tools with their own distinct look and plain HTML/CSS/JavaScript.
 
 | Token | Value | Use |
 | --- | --- | --- |
-| Navy (text) | #0D2C6E | Text, headings, left rail, primary buttons, focus ring |
-| Background | #FAFAFA | Page; white #FFFFFF for work areas |
-| Accent (teal) | #00B3A4 | Notable rule, active navigation marker; never small text |
-| Teal tint | #E6F6F4 | Selected row or filter |
-| Hairline | #E7EAF0 | 1 px borders and row dividers |
-| Headings | Sora, sans-serif fallback | Page titles, date headings |
-| Body and controls | DM Sans, sans-serif fallback | Feed lines, forms, tables; tabular figures for times |
-| Corners | 2 px (`rounded-sm`) | Buttons, inputs, drawers |
-
-The product uses its own name and mark. Check layouts against reference screenshots before the Figma frames are final. Errors are shown with an icon and a plain sentence, not an extra colour.
+| Ink | `#101820` | Primary text, headings, yesterday marker ticks |
+| Muted | `#53606b` | Secondary text, unknown app fallback |
+| Page | `#ffffff` | Main canvas and surface |
+| Hairline | `#d9dfdd` | Borders, rules, chart gridlines |
+| Row line | `#e3e8e6` | Feed and table row dividers |
+| Selected | `#eef2f1` | Selected row, active filter, hover surface |
+| Action blue | `#1847c2` | Primary actions, active nav underline, focus ring |
+| Error | `#a1121f` | Error messages and failed states |
+| Notable highlight | `#ffe79a` | Highlight behind the word "Notable" |
+| Billing | `#0e7a56` | Billing app square, chart segment, paired with app name |
+| CRM | `#6b3fc4` | CRM app square, chart segment, paired with app name |
+| Support | `#a85310` | Support app square, chart segment, paired with app name |
+| Font | `@fontsource/schibsted-grotesk` (400/500/600/700) | Self-hosted dashboard typography (Sora and DM Sans removed) |
+| Type scale | 16 px body, 17 px feed sentence, 30 px page title | Tabular figures used only in table number columns (`.table-num`) |
+| Corners | 6 px controls, 4 px bar tops | Sharp flat edges with 44 px minimum touch targets |
 
 ### Rules
 
-- No Inter font, gradients, glows, shadows, glass effects or floating cards.
-- No pill badges, pulsing dots, emoji or three-column feature cards. Icons are thin line icons (Lucide), used only where they carry meaning.
-- Layout is asymmetric: a narrow left rail, a wide reading column and an offset margin for filters.
-- A notable event has a 3 px accent rule and the word “Notable”, so colour is never the only signal.
-- Status is plain text: “Updated 10:14:05”, “Can’t reach the server. Retrying.”
-- Loading shows flat hairline rows with no shimmer. Empty states are one sentence and one action, with no illustration.
+- No gradients, shadows, glass effects, pill badges, emoji, all-caps labels, eyebrow labels, or grids of identical cards.
+- No animation except user-action feedback and the brief new-row tint; respect `prefers-reduced-motion`.
+- App colour is always paired with the app name so colour is never the only signal.
+- `renderedText` is rendered as plain text with safe bolding of `subject` and currency amounts — never `innerHTML`.
+- Notable events mark the word "Notable" with `#ffe79a`. No per-row type icons or tinted source pills.
+- Top bar is 64 px tall: ripple mark + `EventRipple`, links (`Live feed`, `History`, `Feed wording`; admins also see `Send a test`, `Failed events`, `Slack deliveries`), signed-in name and role, and `Sign out`. Active page uses ink text and a 3 px blue underline. Below 900 px, links move into a slide-out menu drawer closed with Escape, the close button, or the backdrop.
+- Every expired-session redirect shows `"Your session has ended. Sign in again."`
 
-### Wireframes
+### Screens
 
-```text
-DASHBOARD (desktop)
-EventRipple│ Live feed                        │ Filters
-           │ Updated 10:14:05                 │ Type    [All]
-Feed       │ ──────────────────────────────── │ Source  [All]
-History    │ 3 new events. Show them          │ Person  [All]
-Rules      │ ──────────────────────────────── │
-Emit event │▌10:14  Payment of ₹12,000         │
-           │▌       received from Acme. Notable│
-           │ ──────────────────────────────── │
-           │ 10:09  Asha created invoice      │
-           │        INV-104                   │
+- **Sign in / Register (`/login`, `/register`):** two columns on desktop (product name and `"See what happened across billing, CRM and support."` on the left, form on the right; single column on phones). Note reads `"You'll be signed out after 1 hour."`
+- **Live feed (`/live`):** local date heading + connection status, summary sentence comparing today so far with yesterday up to the same time, **one single 220 px stacked hourly graph** (`GET /api/feed/analytics?hours=72&offsetMinutes=...`) with legend filtering inside the header (`All apps` + dynamic apps from the data, `aria-pressed`, synced to `/live?source=...`), 2 px ink tick marks for yesterday, peak label, current hour faded `"so far"`, tooltip on hover/focus/tap, and `"Show as table"` toggle. Graph loading/empty/error states never block the feed. Below sits the feed list (grouped by local day, `"Show N new events"`, `"Load earlier events"`) plus an admin-only `"Needs attention"` column (failed events with inline `"Try again"` confirmation, broken messages marked non-retryable, waiting/failed Slack deliveries linking to `/deliveries`, or `"Nothing needs attention."`).
+- **History (`/history`):** single filter row above results (`Person`, `App`, `Event`, `From`, `To`, `Clear filters`; behind a `"Filters"` button on phones), results use `FeedRow`, URL-synced filters and cursor paging.
+- **Feed wording (`/rules`):** rule list on the left, editor on the right. Large live preview sentence sits above the fields; template variables are buttons inserting at the cursor; sample JSON sits under a `"Change sample data"` disclosure; icon picker shows icons with plain names. Members view read-only.
+- **Send a test (`/emit`, admin):** pick App and Event first, then only the needed fields (amount + currency for billing/won deals). Event ID, actor ID, occurred-at time, and raw JSON sit under `"Advanced"`.
+- **Failed events (`/failed`, admin):** problem list showing what happened, why, when, attempts, status in plain words (`Needs retry`, `Tried again`), and `"Try again"` with inline confirmation.
+- **Slack deliveries (`/deliveries`, admin):** table (stacks on phones) with status filter and paging; status in plain words (`Waiting`, `Sent`, `Failed`) and tabular figures for numeric columns.
+- **Event detail drawer & shortcuts dialog:** friendly labels (`In feed`, `Waiting to process`, `Failed`), role-based visibility for raw event data, failure reason, and Slack error.
 
-RULE EDITOR
-Rules              │ invoice.created
-────────────────── │ Template  [{{actor|title}} created ...]
-invoice.created    │ Icon      [File]     [x] Notable
-payment.received   │ ────────────────────────────────────────
-New rule           │ Sample data        │ How it reads
-                   │ Delete rule                 [Save rule]
+### Sample apps (separate plain HTML/CSS/JS products)
 
-EMIT EVENT
-  Source, type, person, subject, time, data (JSON)
-  [Send event]
-  Accepted 10:14:03 / In feed 10:14:04 / Sent to Slack 10:14:05
+Each app serves its own `index.html`, `styles.css`, and `app.js` from `sample-apps/<app>/src/main/resources/static/` (zero build step, zero CDN, zero `innerHTML`). Status words: `PENDING` `"Waiting to send"`, `SENT` `"In EventRipple"`, `FAILED` `"Not accepted"` with `lastError`. Money uses `Intl.NumberFormat` for the record currency.
 
-HISTORY
-  Type / Source / Person / From / To            Clear filters
-  Monday, 21 December
-  ────────────────────────────────────────
-  10:14  Asha created invoice INV-104
+| App | Title | Palette & font | Layout & actions |
+| --- | --- | --- | --- |
+| Billing (`8091`) | Billing desk | Deep green `#0b4a35` header, `#0b6446` button, `#e9efec` page, system sans | Tabs `"Record a payment"` / `"Create an invoice"`, large amount, currency (default `INR`), customer, `"Recent entries"` with right-aligned amounts (`payment.received`, `invoice.created`) |
+| CRM (`8092`) | Sales pipeline | White + violet `#5b2fb0`, `"Avenir Next", "Century Gothic", sans-serif` | Two columns (`"Customers added"`, `"Deals won"`), each with its own add form at top (`customer.added` without amount, `deal.won` with value) |
+| Support (`8093`) | Help desk | Warm white `#fffdf9` + rust `#9a4a0c`, `Verdana, "Segoe UI", sans-serif` | `"Open a ticket"` bar on top, open tickets (newest record is `ticket.opened`) each with `"Close ticket"`, then closed tickets. No amount fields (`ticket.opened`, `ticket.closed`) |
 
-PHONE
-  One column, text tabs at the bottom, "Filters" opens a flat sheet.
-```
+**Implemented components (`frontend/src/`):** `AppShell`, `ActivityChart`, `Button`, `EventDetailDrawer`, `FeedRow`, `Icon`, `Input` (`Input`, `Textarea`, `Select`), `ShortcutsDialog`, `SourceBadge`, `StatePanel`, `lib/labels.ts`, `LoginPage`, `RegisterPage`, `LiveFeedPage`, `HistoryPage`, `RuleEditorPage`, `EmitTestEventPage`, `FailedEventsPage`, `SlackDeliveriesPage`.
 
-**Phone navigation:** single column with a slide-out menu drawer (top bar button, backdrop, and Escape close), and a toggleable Filters panel on History.
+### Accessibility & data access
 
-**Implemented components (`frontend/src/`):** `AppShell`, `AnalyticsStrip`, `Button`, `EventDetailDrawer`, `FeedRow`, `Icon`, `Input` (`Input`, `Textarea`, `Select`), `ShortcutsDialog`, `SourceBadge`, `StatePanel`, `LoginPage`, `RegisterPage`, `LiveFeedPage`, `HistoryPage`, `RuleEditorPage`, `EmitTestEventPage`, `FailedEventsPage`, `SlackDeliveriesPage`.
+Keyboard access across all controls and drawers, visible `#1847c2` focus ring, labelled inputs, polite live announcements, and `44 px` minimum touch targets. All dashboard server calls go through `frontend/src/api/client.ts`.
 
-### Copy
+### Optional local-hour analytics alignment
 
-Write short, direct sentences and name the action: “Save rule”, “Send event”, “No events match these filters. Clear filters.”, “Couldn’t save. Another admin changed this rule. Reload it.” No marketing words such as “unleash”, “elevate” or “seamless”.
-
-### Accessibility
-
-Keyboard use, a visible navy focus ring, labelled inputs and politely announced new items. All server calls go through one module, `api/client.ts`. The next step is Figma frames at 1440 and 390 px widths.
+`GET /api/feed/analytics` accepts an optional `offsetMinutes` query parameter (default `0`, valid range `-840..840`) so hourly buckets align to local hour boundaries (e.g., `+330` for IST) while keeping bucket timestamps as UTC instants and preserving the indexed range scan on `occurred_at`. The frontend sends `-new Date().getTimezoneOffset()`.
 
 ## 11. Testing and quality
 

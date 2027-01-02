@@ -1,0 +1,28 @@
+server:
+  address: ${HR_SERVER_ADDRESS:127.0.0.1}
+  port: ${HR_SERVER_PORT:8095}
+  servlet:
+    session:
+      cookie:
+        name: ER_HR_SESSION
+
+spring:
+  application:
+    name: hr-app
+  config:
+    import: classpath:producer-defaults.yml
+  datasource:
+    url: jdbc:mysql://${HR_DB_HOST:${DB_HOST:localhost}}:${HR_DB_PORT:${DB_PORT:3306}}/${HR_DB_NAME:sample_hr}?serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${HR_DB_USER:hr_app}
+    password: ${HR_DB_PASSWORD}
+
+producer:
+  source: hr
+  aggregator-url: ${HR_AGGREGATOR_URL:http://127.0.0.1:${SERVER_PORT:8081}}
+  service-token: ${HR_SERVICE_TOKEN}
+
+hr:
+  bootstrap-approver:
+    email: ${HR_APPROVER_BOOTSTRAP_EMAIL:}
+    name: ${HR_APPROVER_BOOTSTRAP_NAME:HR Approver}
+    password: ${HR_APPROVER_BOOTSTRAP_PASSWORD:}

@@ -113,6 +113,22 @@ ci/Jenkinsfile
 
 ---
 
+## Deployment branch & Jenkins role
+
+- **Production deployment branch:** **`main`** (not a separate `release` branch, and no longer `feat/cloud-deploy`).
+  - **Render (`render.yaml`):** sets `branch: main` and `autoDeployTrigger: checksPass`, so Render waits for GitHub's push-to-`main` checks (`Backend verify and JaCoCo gates`, `Sample apps verify`, `Gitleaks secret scan`) to pass before deploying.
+  - **Vercel:** set **Production Branch** to **`main`** (only **after** `main` contains the live code).
+- **Jenkins is a manual local check — NOT an automatic deployment gate.**
+  - Because Jenkins (`http://127.0.0.1:8085`) and SonarQube (`http://127.0.0.1:9000`) run privately on your machine, neither Render nor Vercel waits for Jenkins before deploying `main`.
+  - GitHub Actions currently does **not** run frontend tests (`typecheck`, Vitest coverage, Vite build, or Playwright) — those run in Jenkins (`Frontend Checks` stage) or locally.
+- **Run Jenkins on a feature branch before merging into `main`:**
+  1. Ensure SonarQube, Jenkins, and `smee` are running: `docker compose -f ci/docker-compose.ci.yml up -d --wait sonarqube jenkins smee`
+  2. In Jenkins → **`eventripple` → Configure → Pipeline → Branch Specifier**, temporarily change `*/main` to `*/<your-branch>` (for example `*/ci/deploy-from-main`), save, and click **Build Now**.
+  3. Confirm all 12 stages (including Frontend Checks, PIT, SonarQube Quality Gate, Trivy, and Smoke Test) pass on that exact commit SHA before merging the PR into `main`.
+  4. Switch **Branch Specifier** back to `*/main` after merging.
+
+---
+
 ## Where to view reports & check results
 
 | Check / Analysis | Direct Link | Local Path / How to Inspect |

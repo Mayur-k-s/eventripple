@@ -9,9 +9,16 @@ import type {
 import { useAuth } from "../auth/AuthContext";
 import { Button } from "../components/Button";
 import { FEED_ICON_OPTIONS, FeedItemIcon } from "../components/Icon";
-import { Input, Select, Textarea } from "../components/Input";
+import { Input, Textarea } from "../components/Input";
 import { StatePanel } from "../components/StatePanel";
 import { formatTime } from "../lib/format";
+import {
+  SESSION_ENDED_MESSAGE,
+  TEMPLATE_VARIABLES,
+  formatEventType,
+  formatIconLabel,
+  highlightFeedText,
+} from "../lib/labels";
 import styles from "./RuleEditorPage.module.css";
 
 const PAGE_SIZE = 50;
@@ -129,10 +136,10 @@ export function RuleEditorPage() {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [sampleFieldErrors, setSampleFieldErrors] = useState<Record<string, string>>({});
   const previewRequestIdRef = useRef(0);
+  const templateRef = useRef<HTMLTextAreaElement | null>(null);
 
   const isDirty = isAdmin && (selectedRule !== null || isCreating) && !formsEqual(form, baseline);
 
-  // Guard menu links and browser Back/Forward while the admin has unsaved edits.
   const blocker = useBlocker(isDirty);
 
   useEffect(() => {
@@ -203,17 +210,17 @@ export function RuleEditorPage() {
           return;
         }
         if (err instanceof ApiError && err.status === 401) {
-          signOut("Your session has ended. Paste a new token to continue.");
+          signOut(SESSION_ENDED_MESSAGE);
           return;
         }
-        setListError("Can't load rules right now.");
+        setListError("Can't load feed wording right now.");
         setListState("error");
       });
 
     return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, page, reloadNonce, signOut]);
 
-  // Debounced live preview of unsaved template text against editable sample data.
   useEffect(() => {
     if (!token || (!selectedRule && !isCreating)) {
       setPreview(null);
@@ -292,7 +299,7 @@ export function RuleEditorPage() {
           }
           setPreviewLoading(false);
           if (err instanceof ApiError && err.status === 401) {
-            signOut("Your session has ended. Paste a new token to continue.");
+            signOut(SESSION_ENDED_MESSAGE);
             return;
           }
           if (err instanceof ApiError && err.fieldErrors.length > 0) {
@@ -320,6 +327,27 @@ export function RuleEditorPage() {
     }
     return list;
   }, [form.icon]);
+
+  function insertVariableAtCursor(variableToken: string) {
+    if (!isAdmin || saving) {
+      return;
+    }
+    const el = templateRef.current;
+    if (!el) {
+      setForm((prev) => ({ ...prev, template: prev.template + variableToken }));
+      return;
+    }
+    const start = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? el.value.length;
+    const nextValue =
+      form.template.slice(0, start) + variableToken + form.template.slice(end);
+    setForm((prev) => ({ ...prev, template: nextValue }));
+    window.requestAnimationFrame(() => {
+      el.focus();
+      const caret = start + variableToken.length;
+      el.setSelectionRange(caret, caret);
+    });
+  }
 
   function requestSelectRule(rule: FeedTemplateResponse) {
     if (selectedRule?.id === rule.id && !isCreating) {
@@ -382,7 +410,7 @@ export function RuleEditorPage() {
           [...prev, created].sort((a, b) => a.eventType.localeCompare(b.eventType)),
         );
         applySelectedRule(created);
-        setStatusMessage("Rule created.");
+        setStatusMessage("Wording created.");
       } else if (selectedRule) {
         const updated = await apiClient.updateTemplate(token, selectedRule.id, {
           eventType: form.eventType.trim(),
@@ -397,11 +425,11 @@ export function RuleEditorPage() {
             .sort((a, b) => a.eventType.localeCompare(b.eventType)),
         );
         applySelectedRule(updated);
-        setStatusMessage("Rule saved.");
+        setStatusMessage("Wording saved.");
       }
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 401) {
-        signOut("Your session has ended. Paste a new token to continue.");
+        signOut(SESSION_ENDED_MESSAGE);
         return;
       }
       if (err instanceof ApiError && err.fieldErrors.length > 0) {
@@ -421,7 +449,7 @@ export function RuleEditorPage() {
         }
         return;
       }
-      setFormError(err instanceof ApiError ? err.message : "Couldn't save this rule.");
+      setFormError(err instanceof ApiError ? err.message : "Couldn't save this wording.");
     } finally {
       setSaving(false);
     }
@@ -439,7 +467,7 @@ export function RuleEditorPage() {
       setStatusMessage("Reloaded the latest version of this rule.");
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 401) {
-        signOut("Your session has ended. Paste a new token to continue.");
+        signOut(SESSION_ENDED_MESSAGE);
         return;
       }
       setFormError(err instanceof ApiError ? err.message : "Couldn't reload this rule.");
@@ -469,10 +497,10 @@ export function RuleEditorPage() {
         setForm(EMPTY_FORM);
         setBaseline(EMPTY_FORM);
       }
-      setStatusMessage("Rule deleted.");
+      setStatusMessage("Wording deleted.");
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 401) {
-        signOut("Your session has ended. Paste a new token to continue.");
+        signOut(SESSION_ENDED_MESSAGE);
         return;
       }
       setFormError(err instanceof ApiError ? err.message : "Couldn't delete this rule.");
@@ -484,11 +512,14 @@ export function RuleEditorPage() {
 
   const showUnsavedPrompt = blocker.state === "blocked" || pendingAction !== null;
   const showEditor = selectedRule !== null || isCreating;
+  const previewSegments = preview
+    ? highlightFeedText(preview.text, sample.subject)
+    : [];
 
   return (
     <section className={styles.page} aria-labelledby="rules-heading">
       <header className={styles.header}>
-        <h1 id="rules-heading">Rule editor</h1>
+        <h1 id="rules-heading">Feed wording</h1>
         {isAdmin ? (
           <Button variant="primary" onClick={requestNewRule} disabled={saving || deleting}>
             New rule
@@ -523,7 +554,7 @@ export function RuleEditorPage() {
           ) : listState === "error" ? (
             <StatePanel
               kind="error"
-              message={listError ?? "Can't load rules right now."}
+              message={listError ?? "Can't load feed wording right now."}
               actionLabel="Retry"
               onAction={() => setReloadNonce((n) => n + 1)}
             />
@@ -549,14 +580,11 @@ export function RuleEditorPage() {
                     onClick={() => requestSelectRule(rule)}
                   >
                     <div className={styles.ruleTop}>
-                      <span className={styles.ruleTypeWrap}>
-                        <FeedItemIcon name={rule.icon} className={styles.ruleIcon} />
-                        <span className={styles.ruleType}>{rule.eventType}</span>
-                      </span>
-                      {rule.notable ? <span className={styles.notableLabel}>Notable</span> : null}
+                      <span className={styles.ruleName}>{formatEventType(rule.eventType)}</span>
+                      {rule.notable ? <span className={styles.notableTag}>Notable</span> : null}
                     </div>
-                    <span className={styles.ruleTemplate}>{rule.template}</span>
-                    <span className={`${styles.ruleUpdated} tabular`}>
+                    {isAdmin ? <span className={styles.rawType}>{rule.eventType}</span> : null}
+                    <span className={styles.ruleUpdated}>
                       Updated {formatUpdatedAt(rule.updatedAt)}
                     </span>
                   </button>
@@ -572,7 +600,7 @@ export function RuleEditorPage() {
                   >
                     Previous
                   </Button>
-                  <span className="tabular">
+                  <span>
                     Page {page + 1} of {totalPages}
                   </span>
                   <Button
@@ -601,24 +629,56 @@ export function RuleEditorPage() {
               message={isAdmin ? "Select a rule or create a new one." : "Select a rule to preview it."}
             />
           ) : (
-            <>
-              <form className={styles.card} onSubmit={(e) => void handleSave(e)} noValidate>
+            <div className={styles.editorStack}>
+              <section className={styles.previewSection} aria-labelledby="preview-heading">
+                <div className={styles.previewHeader}>
+                  <h2 id="preview-heading" className={styles.previewLabel}>
+                    How it will read
+                  </h2>
+                  {previewLoading ? (
+                    <span className={styles.metaText}>Updating preview...</span>
+                  ) : null}
+                </div>
+
+                <div className={styles.previewSentenceBox} aria-live="polite">
+                  {previewError ? (
+                    <p className={styles.previewError}>{previewError}</p>
+                  ) : preview ? (
+                    <p className={styles.previewSentence}>
+                      {previewSegments.map((seg, index) =>
+                        seg.bold ? (
+                          <strong key={index}>{seg.text}</strong>
+                        ) : (
+                          <span key={index}>{seg.text}</span>
+                        ),
+                      )}
+                      {preview.notable ? (
+                        <span className={styles.notableTag}>Notable</span>
+                      ) : null}
+                    </p>
+                  ) : (
+                    <p className={styles.previewMuted}>
+                      Enter template text to preview it.
+                    </p>
+                  )}
+                </div>
+              </section>
+
+              <form className={styles.form} onSubmit={(e) => void handleSave(e)} noValidate>
                 <div className={styles.sectionHeader}>
                   <h2 className={styles.sectionTitle}>
-                    {isCreating ? "New rule" : selectedRule?.eventType}
+                    {isCreating ? "New rule" : formatEventType(selectedRule?.eventType)}
                   </h2>
-                  {selectedRule ? (
-                    <span className={`${styles.metaText} tabular`}>
-                      Version {selectedRule.version}
+                  {selectedRule && isAdmin ? (
+                    <span className={styles.metaText}>
+                      {selectedRule.eventType} · Version {selectedRule.version}
                     </span>
                   ) : null}
                 </div>
 
                 {formError ? (
                   <div className={styles.errorBanner} role="alert">
-                    <span>
-                      <strong>Error:</strong> {formError}
-                    </span>
+                    <span>{formError}</span>
                     {conflictRuleId !== null ? (
                       <Button
                         variant="secondary"
@@ -632,49 +692,109 @@ export function RuleEditorPage() {
                   </div>
                 ) : null}
 
-                <div className={styles.formRow}>
-                  <Input
-                    id="rule-event-type"
-                    label="Event type"
-                    placeholder="payment.received"
-                    value={form.eventType}
-                    error={fieldErrors.eventType}
-                    disabled={!isAdmin || saving}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, eventType: event.target.value }))
-                    }
-                  />
-
-                  <Select
-                    id="rule-icon"
-                    label="Icon"
-                    value={form.icon}
-                    error={fieldErrors.icon}
-                    disabled={!isAdmin || saving}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, icon: event.target.value }))
-                    }
-                  >
-                    <option value="">Default</option>
-                    {iconChoices.map((iconName) => (
-                      <option key={iconName} value={iconName}>
-                        {iconName}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-
-                <Textarea
-                  id="rule-template"
-                  label="Template"
-                  hint={TEMPLATE_EXAMPLE}
-                  value={form.template}
-                  error={fieldErrors.template}
+                <Input
+                  id="rule-event-type"
+                  label="Event type"
+                  placeholder="payment.received"
+                  value={form.eventType}
+                  error={fieldErrors.eventType}
                   disabled={!isAdmin || saving}
                   onChange={(event) =>
-                    setForm((prev) => ({ ...prev, template: event.target.value }))
+                    setForm((prev) => ({ ...prev, eventType: event.target.value }))
                   }
                 />
+
+                <div className={styles.templateBlock}>
+                  <div className={styles.field}>
+                    <label className={styles.label} htmlFor="rule-template">
+                      Template
+                    </label>
+                    <textarea
+                      ref={templateRef}
+                      id="rule-template"
+                      className={[
+                        styles.templateTextarea,
+                        fieldErrors.template ? styles.templateError : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                      value={form.template}
+                      disabled={!isAdmin || saving}
+                      aria-invalid={fieldErrors.template ? true : undefined}
+                      aria-describedby={
+                        fieldErrors.template ? "rule-template-error" : "rule-template-hint"
+                      }
+                      onChange={(event) =>
+                        setForm((prev) => ({ ...prev, template: event.target.value }))
+                      }
+                    />
+                    {fieldErrors.template ? (
+                      <span id="rule-template-error" className={styles.fieldError} role="alert">
+                        Error: {fieldErrors.template}
+                      </span>
+                    ) : (
+                      <span id="rule-template-hint" className={styles.fieldHint}>
+                        {TEMPLATE_EXAMPLE}
+                      </span>
+                    )}
+                  </div>
+
+                  {isAdmin ? (
+                    <div className={styles.varButtons} role="group" aria-label="Insert template variable">
+                      {TEMPLATE_VARIABLES.map((v) => (
+                        <button
+                          key={v.token}
+                          type="button"
+                          className={styles.varButton}
+                          disabled={saving}
+                          onClick={() => insertVariableAtCursor(v.token)}
+                        >
+                          {v.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+
+                <fieldset className={styles.iconFieldset} disabled={!isAdmin || saving}>
+                  <legend className={styles.label}>Icon</legend>
+                  <div className={styles.iconGrid}>
+                    <button
+                      type="button"
+                      aria-pressed={form.icon === ""}
+                      className={[
+                        styles.iconChoice,
+                        form.icon === "" ? styles.iconChoiceSelected : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                      onClick={() => setForm((prev) => ({ ...prev, icon: "" }))}
+                    >
+                      <FeedItemIcon name={null} />
+                      <span>Default</span>
+                    </button>
+                    {iconChoices.map((iconName) => {
+                      const active = form.icon === iconName;
+                      return (
+                        <button
+                          key={iconName}
+                          type="button"
+                          aria-pressed={active}
+                          className={[
+                            styles.iconChoice,
+                            active ? styles.iconChoiceSelected : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" ")}
+                          onClick={() => setForm((prev) => ({ ...prev, icon: iconName }))}
+                        >
+                          <FeedItemIcon name={iconName} />
+                          <span>{formatIconLabel(iconName)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
 
                 <label className={styles.checkboxRow} htmlFor="rule-notable">
                   <input
@@ -687,12 +807,75 @@ export function RuleEditorPage() {
                       setForm((prev) => ({ ...prev, notable: event.target.checked }))
                     }
                   />
-                  <span>Notable event</span>
+                  <span>Mark as Notable</span>
                 </label>
+
+                <details className={styles.disclosure}>
+                  <summary className={styles.disclosureSummary}>Change sample data</summary>
+                  <div className={styles.sampleContent}>
+                    <div className={styles.sampleGrid}>
+                      <Input
+                        id="sample-source"
+                        label="Sample app"
+                        value={sample.source}
+                        error={sampleFieldErrors["sample.source"]}
+                        onChange={(event) =>
+                          setSample((prev) => ({ ...prev, source: event.target.value }))
+                        }
+                      />
+                      <Input
+                        id="sample-actor"
+                        label="Sample person"
+                        value={sample.actor}
+                        error={sampleFieldErrors["sample.actor"]}
+                        onChange={(event) =>
+                          setSample((prev) => ({ ...prev, actor: event.target.value }))
+                        }
+                      />
+                      <Input
+                        id="sample-actor-id"
+                        label="Sample person ID"
+                        value={sample.actorId}
+                        error={sampleFieldErrors["sample.actorId"]}
+                        onChange={(event) =>
+                          setSample((prev) => ({ ...prev, actorId: event.target.value }))
+                        }
+                      />
+                      <Input
+                        id="sample-subject"
+                        label="Sample subject"
+                        value={sample.subject}
+                        error={sampleFieldErrors["sample.subject"]}
+                        onChange={(event) =>
+                          setSample((prev) => ({ ...prev, subject: event.target.value }))
+                        }
+                      />
+                      <Input
+                        id="sample-occurred-at"
+                        label="Sample time (ISO-8601)"
+                        placeholder="2026-12-28T10:00:00Z"
+                        value={sample.occurredAt}
+                        error={sampleFieldErrors["sample.occurredAt"]}
+                        onChange={(event) =>
+                          setSample((prev) => ({ ...prev, occurredAt: event.target.value }))
+                        }
+                      />
+                    </div>
+                    <Textarea
+                      id="sample-data-json"
+                      label="Sample data (JSON)"
+                      value={sample.dataJson}
+                      error={sampleFieldErrors["sample.data"]}
+                      onChange={(event) =>
+                        setSample((prev) => ({ ...prev, dataJson: event.target.value }))
+                      }
+                    />
+                  </div>
+                </details>
 
                 {confirmingDelete && selectedRule ? (
                   <div className={styles.deleteConfirm} role="alert">
-                    <span>Delete this rule? Existing feed lines won't change.</span>
+                    <span>Delete this rule? Existing feed lines won&apos;t change.</span>
                     <div className={styles.actionGroup}>
                       <Button
                         variant="danger"
@@ -753,109 +936,7 @@ export function RuleEditorPage() {
                   </div>
                 ) : null}
               </form>
-
-              <section className={styles.card} aria-labelledby="preview-heading">
-                <div className={styles.sectionHeader}>
-                  <h2 id="preview-heading" className={styles.sectionTitle}>
-                    Live preview
-                  </h2>
-                  {previewLoading ? (
-                    <span className={styles.metaText}>Updating preview...</span>
-                  ) : null}
-                </div>
-
-                <div
-                  className={[
-                    styles.previewBox,
-                    (preview?.notable ?? form.notable) ? styles.previewNotable : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                  aria-live="polite"
-                >
-                  <FeedItemIcon
-                    name={preview?.icon ?? (form.icon || null)}
-                    className={styles.previewIcon}
-                  />
-                  {previewError ? (
-                    <span className={styles.previewMuted}>Error: {previewError}</span>
-                  ) : preview ? (
-                    <p className={styles.previewText}>
-                      {preview.text}
-                      {preview.notable ? (
-                        <>
-                          {" "}
-                          <span className={styles.notableLabel}>Notable</span>
-                        </>
-                      ) : null}
-                    </p>
-                  ) : (
-                    <span className={styles.previewMuted}>
-                      Enter template text to preview it.
-                    </span>
-                  )}
-                </div>
-
-                <div className={styles.sampleGrid}>
-                  <Input
-                    id="sample-source"
-                    label="Sample source"
-                    value={sample.source}
-                    error={sampleFieldErrors["sample.source"]}
-                    onChange={(event) =>
-                      setSample((prev) => ({ ...prev, source: event.target.value }))
-                    }
-                  />
-                  <Input
-                    id="sample-actor"
-                    label="Sample actor"
-                    value={sample.actor}
-                    error={sampleFieldErrors["sample.actor"]}
-                    onChange={(event) =>
-                      setSample((prev) => ({ ...prev, actor: event.target.value }))
-                    }
-                  />
-                  <Input
-                    id="sample-actor-id"
-                    label="Sample actor ID"
-                    value={sample.actorId}
-                    error={sampleFieldErrors["sample.actorId"]}
-                    onChange={(event) =>
-                      setSample((prev) => ({ ...prev, actorId: event.target.value }))
-                    }
-                  />
-                  <Input
-                    id="sample-subject"
-                    label="Sample subject"
-                    value={sample.subject}
-                    error={sampleFieldErrors["sample.subject"]}
-                    onChange={(event) =>
-                      setSample((prev) => ({ ...prev, subject: event.target.value }))
-                    }
-                  />
-                  <Input
-                    id="sample-occurred-at"
-                    label="Sample time (ISO-8601)"
-                    placeholder="2026-12-28T10:00:00Z"
-                    value={sample.occurredAt}
-                    error={sampleFieldErrors["sample.occurredAt"]}
-                    onChange={(event) =>
-                      setSample((prev) => ({ ...prev, occurredAt: event.target.value }))
-                    }
-                  />
-                </div>
-
-                <Textarea
-                  id="sample-data-json"
-                  label="Sample data (JSON)"
-                  value={sample.dataJson}
-                  error={sampleFieldErrors["sample.data"]}
-                  onChange={(event) =>
-                    setSample((prev) => ({ ...prev, dataJson: event.target.value }))
-                  }
-                />
-              </section>
-            </>
+            </div>
           )}
         </div>
       </div>

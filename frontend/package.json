@@ -14,8 +14,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@fontsource/dm-sans": "5.3.1",
-    "@fontsource/sora": "5.3.1",
+    "@fontsource/schibsted-grotesk": "5.3.1",
     "lucide-react": "1.91.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

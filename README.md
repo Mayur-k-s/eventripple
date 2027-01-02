@@ -283,7 +283,7 @@ All CI configuration and shared check scripts live under `ci/`. See [ci/README.m
 | 4 | **Secret scan (Gitleaks)** | Full Git history secret scan (`ghcr.io/gitleaks/gitleaks:v8.30.1 --redact`) | Exit `0`, `no leaks found` | Jenkins, GitHub PR & `main` | `ci/scripts/run-gitleaks.sh`, `.github/workflows/secret-scan.yml` |
 | 5 | **Version / Maven Enforcer** | Java `[25,26)`, Maven `[3.9,)`, and dependency convergence (`maven-enforcer-plugin:3.7.0`) | All rules pass on `backend` & `sample-apps` | Jenkins (explicit), GitHub (via `clean verify`) | `ci/scripts/check-versions.sh` |
 | 6 | **Backend tests & JaCoCo** | Enforcer, unit + Testcontainers integration tests, ArchUnit, JaCoCo (`0.8.16`) | `BUILD SUCCESS`, **line ≥ 95%**, **branch ≥ 90%** | Jenkins, GitHub PR & `main` | `ci/scripts/run-backend-tests.sh`, `.github/workflows/backend-tests-coverage.yml` |
-| 7 | **Sample apps tests** | Enforcer, unit + integration tests, and ArchUnit across `producer-core`, `billing`, `crm`, `support` | `BUILD SUCCESS` (5/5 modules) | Jenkins, GitHub PR & `main` | `ci/scripts/run-sample-apps-tests.sh`, `.github/workflows/sample-apps-tests.yml` |
+| 7 | **Sample apps tests** | Enforcer, unit + integration tests, and ArchUnit across `producer-core`, `billing`, `crm`, `support`, `mail`, `hr` | `BUILD SUCCESS` (7/7 modules) | Jenkins, GitHub PR & `main` | `ci/scripts/run-sample-apps-tests.sh`, `.github/workflows/sample-apps-tests.yml` |
 | 8 | **Frontend checks** | `npm ci`, `typecheck`, `test:coverage` (≥ 90% all 4 metrics), and Vite build inside `node:22.20.0-bookworm-slim` (E2E is manual) | Exit `0` across all 4 steps | Jenkins | `ci/scripts/run-frontend-checks.sh` |
 | 9 | **PIT mutation tests** | Bytecode mutation testing on backend service classes (`pitest-maven:1.31.1`) | Mutation score **≥ 85%** | Jenkins | `ci/scripts/run-pit.sh` |
 | 10 | **SonarQube & Quality Gate** | Static analysis + JaCoCo XML import (`sonarqube:26.12.0.136340-community`) | Analysis `SUCCESS` & Quality Gate `OK` | Jenkins (local only) | `ci/scripts/run-sonar.sh` |
@@ -414,3 +414,89 @@ cd sample-apps
    - Call `ProducerApplicationRunner.run(WarehouseApplication.class, "WAREHOUSE", 8094, args);` from `main` so backend `SERVER_PORT` in `.env` cannot override the app's port.
 4. Add `sample-apps/warehouse-app/src/main/resources/application.yml` importing `classpath:producer-defaults.yml` and using `WAREHOUSE_*` env vars (`WAREHOUSE_SERVER_PORT:8094`, `WAREHOUSE_DB_NAME:sample_warehouse`, `WAREHOUSE_DB_USER:warehouse_app`, `WAREHOUSE_DB_PASSWORD`, `WAREHOUSE_SERVICE_TOKEN`, `producer.source: warehouse`).
 5. Create the schema/user (`sample_warehouse` / `warehouse_app`), add `WAREHOUSE_DB_PASSWORD` and a `warehouse`-subject JWT (`WAREHOUSE_SERVICE_TOKEN`) to `.env`, and add a `WarehouseApplicationConfigTest` verifying it ignores backend `.env` vars.
+
+## Cloud deployment (Vercel + Render + Filess.io MySQL + CloudAMQP)
+
+The dashboard and backend run on free tiers (sample apps stay local on your laptop):
+
+- **Dashboard (Vercel):** `https://eventripple.vercel.app` (`Root Directory: frontend`, `frontend/vercel.json` handles SPA routes)
+- **Backend API & SSE (Render):** `https://eventripple-backend.onrender.com` (`render.yaml`, `prod` profile, `512 MB` RAM, sleeps after 15 min idle)
+- **Database:** Filess.io MySQL `8.4.13-13` (TLS `VERIFY_IDENTITY`, `DB_POOL_MAX_SIZE=4` for `max_user_connections=5`, `10 MB` storage)
+- **Broker:** CloudAMQP Little Lemur RabbitMQ `4.4.1` (TLS `5671`, quorum queues, DLQ)
+
+See [docs/deployment-plan.md](docs/deployment-plan.md) for the full environment variable table (Secret vs Non-secret), limits, database compatibility probes, and rollback steps.
+
+### How local sample apps update the cloud dashboard live
+
+Your laptop only makes **outbound HTTPS** calls — no public URL or open port is needed on your laptop:
+
+```text
+Your browser (http://127.0.0.1:8091 / 8092 / 8093)
+   │  action + session cookie + CSRF
+   ▼
+Local sample app (laptop)
+   │  1) saves business row + outbox row in ONE transaction (local MySQL)
+   │  2) background sender POSTs event over HTTPS with its SERVICE JWT
+   ▼
+Render backend (https://eventripple-backend.onrender.com)
+   │  3) saves activity_event + outbox row (Filess.io MySQL, TLS)
+   │  4) outbox relay publishes to CloudAMQP RabbitMQ (TLS 5671)
+   │  5) consumer renders template → feed_item + publishes to SSE fanout exchange
+   ▼
+Your browser (https://eventripple.vercel.app)
+   └─ holds an open SSE stream directly to Render (/api/feed/stream),
+      so the new row appears live without refreshing!
+```
+
+- **Browser never holds the service token:** only the local sample-app backend holds its `SERVICE` JWT (scoped to its own `source`).
+- **Survives Render sleeping:** if Render is asleep after 15 min idle, the sample-app action still succeeds immediately, stays `PENDING` in the local outbox, and retries with backoff until Render wakes up — delivering each event once (deduplicated by `(source, external_id)`).
+
+### Connect local sample apps to the cloud backend
+
+1. **Seed the 6 templates once** on the cloud DB (zsh-safe; run from repo root, never paste secrets into chat or git):
+
+   ```bash
+   export AGGREGATOR_URL="https://eventripple-backend.onrender.com"
+   read -r "ADMIN_EMAIL?Admin email: " && export ADMIN_EMAIL
+   read -r -s "ADMIN_PASSWORD?Admin password: " && echo && export ADMIN_PASSWORD
+   ADMIN_TOKEN="$(python3 -c '
+   import json, os, urllib.request
+   req = urllib.request.Request(
+       os.environ["AGGREGATOR_URL"] + "/api/auth/login",
+       data=json.dumps({"email": os.environ["ADMIN_EMAIL"], "password": os.environ["ADMIN_PASSWORD"]}).encode(),
+       headers={"Content-Type": "application/json"},
+   )
+   with urllib.request.urlopen(req) as r:
+       print(json.load(r)["accessToken"])
+   ')"
+   export ADMIN_TOKEN
+   node scripts/seed-sample-templates.mjs
+   unset ADMIN_PASSWORD
+   ```
+
+2. **Mint per-source `SERVICE` tokens** using your **Render `JWT_SECRET`** and start all 3 apps pointing at Render (stop any local instances on `8091–8093` first):
+
+   ```bash
+   set -a && . .env && set +a
+   export AGGREGATOR_URL="https://eventripple-backend.onrender.com"
+   read -r -s "JWT_SECRET?Paste Render JWT_SECRET then Enter: " && echo && export JWT_SECRET
+
+   export BILLING_AGGREGATOR_URL="$AGGREGATOR_URL"
+   export BILLING_SERVICE_TOKEN="$(node scripts/mint-dev-token.mjs billing)"
+   export CRM_AGGREGATOR_URL="$AGGREGATOR_URL"
+   export CRM_SERVICE_TOKEN="$(node scripts/mint-dev-token.mjs crm)"
+   export SUPPORT_AGGREGATOR_URL="$AGGREGATOR_URL"
+   export SUPPORT_SERVICE_TOKEN="$(node scripts/mint-dev-token.mjs support)"
+
+   java -jar sample-apps/billing-app/target/billing-app-0.0.1-SNAPSHOT.jar > /tmp/er-billing-cloud.log 2>&1 &
+   java -jar sample-apps/crm-app/target/crm-app-0.0.1-SNAPSHOT.jar > /tmp/er-crm-cloud.log 2>&1 &
+   java -jar sample-apps/support-app/target/support-app-0.0.1-SNAPSHOT.jar > /tmp/er-support-cloud.log 2>&1 &
+   ```
+
+3. Open `https://eventripple.vercel.app` (Live feed), trigger actions on `http://127.0.0.1:8091`, `8092`, or `8093`, and confirm each row moves from `PENDING` to `SENT` and appears live in the cloud dashboard.
+
+Stop those three background apps anytime with:
+
+```bash
+pkill -f "billing-app-0.0.1-SNAPSHOT.jar|crm-app-0.0.1-SNAPSHOT.jar|support-app-0.0.1-SNAPSHOT.jar"
+```

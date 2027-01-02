@@ -4,28 +4,26 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
   padding: 0;
-  background-color: var(--color-bg);
-  color: var(--color-text);
-  font-family: var(--font-body);
-  font-size: var(--text-sm);
+  background-color: var(--color-page);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
   font-weight: var(--weight-regular);
-  line-height: 1.5;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   overflow-x: clip;
 }
 
 html {
-  scroll-padding-top: 120px;
-}
-
-@media (max-width: 1023px) {
-  html {
-    scroll-padding-top: 168px;
-  }
+  scroll-padding-top: 84px;
 }
 
 #root {
@@ -35,20 +33,20 @@ html {
 
 h1 {
   margin: 0;
-  font-family: var(--font-heading);
+  font-family: var(--font-sans);
   font-size: var(--text-xl);
-  font-weight: var(--weight-semibold);
-  line-height: 1.25;
+  font-weight: var(--weight-bold);
+  line-height: 1.2;
   letter-spacing: -0.02em;
-  color: var(--color-navy);
+  color: var(--color-ink);
 }
 
 h2,
 h3 {
   margin: 0;
-  font-family: var(--font-body);
+  font-family: var(--font-sans);
   font-weight: var(--weight-semibold);
-  color: var(--color-text);
+  color: var(--color-ink);
 }
 
 p {
@@ -56,29 +54,34 @@ p {
 }
 
 a {
-  color: inherit;
+  color: var(--color-action);
+}
+
+a:hover {
+  color: var(--color-action-hover);
 }
 
 button {
-  font-family: var(--font-body);
-  font-size: var(--text-sm);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
   color: inherit;
 }
 
 input,
 textarea,
 select {
-  font-family: var(--font-body);
+  font-family: var(--font-sans);
   font-size: var(--text-md);
-  color: var(--color-text);
+  color: var(--color-ink);
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-navy);
+  outline: 2px solid var(--color-action);
   outline-offset: 2px;
 }
 
-.tabular {
+/* Tabular numerals strictly for table number columns */
+.table-num {
   font-variant-numeric: tabular-nums;
 }
 
@@ -92,4 +95,10 @@ select {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+@media (max-width: 899px) {
+  :root {
+    --page-padding-x: 16px;
+  }
 }

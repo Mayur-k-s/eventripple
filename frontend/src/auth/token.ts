@@ -43,7 +43,7 @@ function normalizeRoles(payload: Record<string, unknown>): string[] {
 export function parseAndValidateToken(rawToken: string, nowMs = Date.now()): TokenValidationResult {
   const token = rawToken.trim();
   if (!token) {
-    return { ok: false, message: "Paste a token to continue." };
+    return { ok: false, message: "Sign in to continue." };
   }
 
   const parts = token.split(".");

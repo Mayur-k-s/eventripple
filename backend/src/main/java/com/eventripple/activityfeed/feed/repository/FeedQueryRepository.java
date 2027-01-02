@@ -119,13 +119,14 @@ public class FeedQueryRepository {
         return new FeedFacetsResponse(types, sources, actors);
     }
 
-    public List<FeedAnalyticsBucket> findHourlyAnalytics(Instant fromUtc, Instant toUtc) {
+    public List<FeedAnalyticsBucket> findHourlyAnalytics(Instant fromUtc, Instant toUtc, int offsetMinutes) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("from", LocalDateTime.ofInstant(fromUtc, ZoneOffset.UTC))
-                .addValue("to", LocalDateTime.ofInstant(toUtc, ZoneOffset.UTC));
+                .addValue("to", LocalDateTime.ofInstant(toUtc, ZoneOffset.UTC))
+                .addValue("offsetMinutes", offsetMinutes);
         return jdbc.query(
                 """
-                SELECT DATE_FORMAT(occurred_at, '%Y-%m-%d %H:00:00') AS bucket, source, COUNT(*) AS cnt
+                SELECT DATE_FORMAT(DATE_ADD(occurred_at, INTERVAL :offsetMinutes MINUTE), '%Y-%m-%d %H:00:00') AS bucket, source, COUNT(*) AS cnt
                 FROM feed_item
                 WHERE occurred_at >= :from AND occurred_at < :to
                 GROUP BY bucket, source
@@ -133,7 +134,9 @@ public class FeedQueryRepository {
                 """,
                 params,
                 (rs, rowNum) -> new FeedAnalyticsBucket(
-                        LocalDateTime.parse(rs.getString("bucket"), HOUR_BUCKET_FORMAT).toInstant(ZoneOffset.UTC),
+                        LocalDateTime.parse(rs.getString("bucket"), HOUR_BUCKET_FORMAT)
+                                .minusMinutes(offsetMinutes)
+                                .toInstant(ZoneOffset.UTC),
                         rs.getString("source"),
                         rs.getLong("cnt")
                 )

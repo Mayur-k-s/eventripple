@@ -55,8 +55,8 @@ public class FeedLivePublisher {
                     .build();
             rabbitTemplate.send(RabbitConfig.FEED_LIVE_EXCHANGE, "", message);
         } catch (Exception ex) {
-            log.warn("Failed to publish live SSE notification for feed item id={}: {}",
-                    event.item().id(), ex.getClass().getSimpleName());
+            log.warn("Failed to publish live SSE notification for feed item id={}",
+                    event.item().id(), ex);
         }
     }
 }
